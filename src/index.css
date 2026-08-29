@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@keyframes marquee {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.marquee {
+  display: inline-block;
+  animation: marquee 25s linear infinite;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-thermal-slip, #printable-thermal-slip * {
+    visibility: visible;
+  }
+  #printable-thermal-slip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 10px;
+    border: none !important;
+  }
+}

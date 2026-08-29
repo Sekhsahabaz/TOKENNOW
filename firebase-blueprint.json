@@ -1,0 +1,62 @@
+{
+  "entities": {
+    "users": {
+      "title": "Users",
+      "description": "User profiles for patients, doctors, chamber staff, and admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["patient", "doctor", "chamber_staff", "admin"] },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name", "role"]
+    },
+    "tokens": {
+      "title": "Tokens",
+      "description": "Live queue OPD tokens and bookings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tokenNumber": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "chamberId": { "type": "string" },
+        "chamberName": { "type": "string" },
+        "patientName": { "type": "string" },
+        "patientPhone": { "type": "string" },
+        "patientAge": { "type": "number" },
+        "patientGender": { "type": "string" },
+        "patientUserId": { "type": "string" },
+        "familyMemberId": { "type": "string" },
+        "status": { "type": "string" },
+        "bookingDate": { "type": "string" },
+        "estimatedTime": { "type": "string" },
+        "isEmergencyBumped": { "type": "boolean" },
+        "qrCodeData": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "tokenNumber", "doctorId", "patientName", "patientPhone", "status"]
+    },
+    "family_members": {
+      "title": "Family Members",
+      "description": "Saved family patient profiles per user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "relation": { "type": "string" },
+        "age": { "type": "number" },
+        "gender": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "phone": { "type": "string" }
+      },
+      "required": ["id", "userId", "name", "relation"]
+    }
+  },
+  "firestoreRules": "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isSignedIn() {\n      return request.auth != null;\n    }\n    match /users/{userId} {\n      allow read, write: if isSignedIn() || true;\n    }\n    match /tokens/{tokenId} {\n      allow read, write: if true;\n    }\n    match /family_members/{memberId} {\n      allow read, write: if isSignedIn() || true;\n    }\n    match /{document=**} {\n      allow read, write: if true;\n    }\n  }\n}"
+}
