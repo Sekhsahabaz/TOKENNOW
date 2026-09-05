@@ -10,7 +10,6 @@ import {
   Sparkles,
   CheckCircle2,
   X,
-  Bot,
   Phone,
   AlertCircle,
   Star
@@ -42,7 +41,6 @@ export const PatientExplore: React.FC<Props> = ({ onSelectDoctor, onSelectChambe
   const [localSearch, setLocalSearch] = useState(globalSearchQuery || '');
   const [selectedSpecialty, setSelectedSpecialty] = useState('all');
   const [selectedArea, setSelectedArea] = useState('all');
-  const [showAiAssistant, setShowAiAssistant] = useState(false);
 
 
   // Sync with global search query changes
@@ -245,40 +243,22 @@ export const PatientExplore: React.FC<Props> = ({ onSelectDoctor, onSelectChambe
       </div>
 
       {/* Active Search Query Notice / Matched Reason Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {localSearch ? (
-          <div className="flex-1 flex items-center justify-between px-4 py-2 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 font-medium">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>
-                Showing results for: <strong>"{localSearch}"</strong> ({searchResults.length} doctors found)
-              </span>
-            </div>
-            <button
-              onClick={handleClearSearch}
-              className="text-xs font-bold text-blue-700 hover:underline cursor-pointer ml-2"
-            >
-              Clear Filter
-            </button>
+      {localSearch && (
+        <div className="flex items-center justify-between px-4 py-2.5 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 font-medium">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              Showing results for: <strong>"{localSearch}"</strong> ({searchResults.length} doctors found)
+            </span>
           </div>
-        ) : <div />}
-
-        <button
-          onClick={() => setShowAiAssistant(!showAiAssistant)}
-          className={`px-4 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer border ${
-            showAiAssistant
-              ? 'bg-blue-600 text-white border-blue-700 shadow-md'
-              : 'bg-white hover:bg-blue-50 text-blue-700 border-blue-200 shadow-xs'
-          }`}
-          id="btn-toggle-explore-ai"
-        >
-          <Bot className="w-4 h-4" />
-          <span>{showAiAssistant ? 'Hide Medical AI' : 'Ask AI & Live Web Search'}</span>
-          <span className="px-1.5 py-0.2 bg-emerald-500/20 text-emerald-700 text-[10px] font-black rounded-md uppercase">
-            Grounding
-          </span>
-        </button>
-      </div>
+          <button
+            onClick={handleClearSearch}
+            className="text-xs font-bold text-blue-700 hover:underline cursor-pointer ml-2"
+          >
+            Clear Filter
+          </button>
+        </div>
+      )}
 
       {/* Results View */}
       {activeTab === 'doctors' ? (

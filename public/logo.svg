@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="100%" height="100%" fill="none">
+  <defs>
+    <!-- Royal Blue Ticket Gradient -->
+    <linearGradient id="tnLogoTicketGrad" x1="185" y1="65" x2="455" y2="335" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B46FF" />
+      <stop offset="50%" stop-color="#143DFE" />
+      <stop offset="100%" stop-color="#092BE2" />
+    </linearGradient>
+
+    <!-- Speed Streaks Solid / Gradient -->
+    <linearGradient id="tnLogoStreakGrad" x1="70" y1="200" x2="165" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0055FF" />
+      <stop offset="100%" stop-color="#143DFE" />
+    </linearGradient>
+  </defs>
+
+  <!-- ============================================================ -->
+  <!-- 1. SPEED MOTION STREAKS (LEFT OF TICKET)                     -->
+  <!-- ============================================================ -->
+  <!-- Top Streak (medium length) -->
+  <rect x="105" y="148" width="60" height="18" rx="9" fill="url(#tnLogoStreakGrad)" />
+  <!-- Middle Streak (longest, aligned with left notch & center) -->
+  <rect x="70" y="191" width="95" height="18" rx="9" fill="url(#tnLogoStreakGrad)" />
+  <!-- Bottom Streak (short/medium length) -->
+  <rect x="110" y="234" width="55" height="18" rx="9" fill="url(#tnLogoStreakGrad)" />
+
+  <!-- ============================================================ -->
+  <!-- 2. ROYAL BLUE TICKET WITH 4 CIRCULAR SCALLOPED NOTCHES       -->
+  <!-- Width: 270 (X: 185 to 455), Height: 270 (Y: 65 to 335)       -->
+  <!-- Center: (320, 200). Notches radius: 28, Corner radius: 48    -->
+  <!-- ============================================================ -->
+  <path
+    d="
+      M 245 65
+      L 292 65
+      A 28 28 0 0 1 348 65
+      L 395 65
+      A 48 48 0 0 1 455 113
+      L 455 172
+      A 28 28 0 0 1 455 228
+      L 455 287
+      A 48 48 0 0 1 395 335
+      L 348 335
+      A 28 28 0 0 1 292 335
+      L 245 335
+      A 48 48 0 0 1 185 287
+      L 185 228
+      A 28 28 0 0 1 185 172
+      L 185 113
+      A 48 48 0 0 1 245 65
+      Z
+    "
+    fill="url(#tnLogoTicketGrad)"
+  />
+
+  <!-- ============================================================ -->
+  <!-- 3. RED 't' WITH CRISP THICK WHITE OUTLINE                     -->
+  <!-- Center X ~ 320, Center Y ~ 200                               -->
+  <!-- ============================================================ -->
+  <!-- White Outline Silhouette -->
+  <path
+    d="
+      M 320 125
+      C 334 125 344 135 344 148
+      V 178
+      H 372
+      C 384 178 393 187 393 198
+      C 393 209 384 218 372 218
+      H 344
+      V 252
+      C 344 266 352 273 365 273
+      C 372 273 379 271 384 267
+      C 394 260 406 267 406 279
+      C 406 291 391 303 365 303
+      C 328 303 302 284 302 246
+      V 218
+      H 275
+      C 263 218 254 209 254 198
+      C 254 187 263 178 275 178
+      H 302
+      V 148
+      C 302 135 312 125 320 125
+      Z
+    "
+    fill="#FFFFFF"
+    stroke="#FFFFFF"
+    stroke-width="16"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+
+  <!-- Vivid Red Fill -->
+  <path
+    d="
+      M 320 125
+      C 334 125 344 135 344 148
+      V 178
+      H 372
+      C 384 178 393 187 393 198
+      C 393 209 384 218 372 218
+      H 344
+      V 252
+      C 344 266 352 273 365 273
+      C 372 273 379 271 384 267
+      C 394 260 406 267 406 279
+      C 406 291 391 303 365 303
+      C 328 303 302 284 302 246
+      V 218
+      H 275
+      C 263 218 254 209 254 198
+      C 254 187 263 178 275 178
+      H 302
+      V 148
+      C 302 135 312 125 320 125
+      Z
+    "
+    fill="#FF001A"
+  />
+
+  <!-- ============================================================ -->
+  <!-- 4. BRAND NAME TYPOGRAPHY: TokenNow                           -->
+  <!-- ============================================================ -->
+  <g transform="translate(300, 425)">
+    <text
+      x="0"
+      y="0"
+      text-anchor="middle"
+      font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+      font-weight="900"
+      font-size="74"
+      letter-spacing="-1.5"
+    >
+      <tspan fill="#0B132B">Token</tspan><tspan fill="#143DFE">Now</tspan>
+    </text>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- 5. TAGLINE: — BOOK FAST. | TRACK LIVE. —                     -->
+  <!-- ============================================================ -->
+  <g transform="translate(300, 465)">
+    <!-- Left horizontal line rule -->
+    <line x1="-220" y1="-5" x2="-180" y2="-5" stroke="#143DFE" stroke-width="2.5" stroke-linecap="round" />
+    <!-- Tagline text -->
+    <text
+      x="0"
+      y="0"
+      text-anchor="middle"
+      font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+      font-weight="800"
+      font-size="15"
+      letter-spacing="3.5"
+      fill="#143DFE"
+    >
+      BOOK FAST. <tspan font-weight="900">|</tspan> TRACK LIVE.
+    </text>
+    <!-- Right horizontal line rule -->
+    <line x1="180" y1="-5" x2="220" y2="-5" stroke="#143DFE" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+</svg>

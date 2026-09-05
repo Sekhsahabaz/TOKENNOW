@@ -16,6 +16,7 @@ export const EditChamberModal: React.FC<Props> = ({ isOpen, chamber, onClose }) 
   const { refreshData, showToast } = useApp();
 
   const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
   const [area, setArea] = useState('');
   const [fullAddress, setFullAddress] = useState('');
   const [contactPhone, setContactPhone] = useState('');
@@ -28,6 +29,7 @@ export const EditChamberModal: React.FC<Props> = ({ isOpen, chamber, onClose }) 
   useEffect(() => {
     if (chamber) {
       setName(chamber.name || '');
+      setSlug(chamber.slug || '');
       setArea(chamber.area || '');
       setFullAddress(chamber.fullAddress || chamber.address || '');
       setContactPhone(chamber.contactPhone || chamber.phone || '');
@@ -62,8 +64,10 @@ export const EditChamberModal: React.FC<Props> = ({ isOpen, chamber, onClose }) 
 
     setIsSubmitting(true);
     try {
+      const cleanSlug = slug.trim().toLowerCase().replace(/[^\w-]/g, '');
       const updated = await api.updateChamber(chamber.id, {
         name: name.trim(),
+        slug: cleanSlug || undefined,
         area: area.trim(),
         fullAddress: fullAddress.trim(),
         contactPhone: contactPhone.trim(),
@@ -74,7 +78,7 @@ export const EditChamberModal: React.FC<Props> = ({ isOpen, chamber, onClose }) 
       });
 
       if (updated) {
-        showToast('Chamber Profile Updated', `${name} details & photo saved successfully`, 'success');
+        showToast('Chamber Profile Updated', `${name} details & public URL saved successfully`, 'success');
         await refreshData();
         onClose();
       }
@@ -127,6 +131,30 @@ export const EditChamberModal: React.FC<Props> = ({ isOpen, chamber, onClose }) 
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:bg-white focus:border-blue-500 focus:outline-none"
                 id="input-edit-chamber-name"
               />
+            </div>
+
+            {/* Custom Public URL Slug */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-slate-700">Custom Public URL Slug</label>
+                <span className="text-[10px] text-blue-600 font-mono">https://tokennow.in/chamber/{slug || 'slug'}</span>
+              </div>
+              <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 overflow-hidden focus-within:bg-white focus-within:border-blue-500">
+                <span className="px-3 py-2.5 text-xs text-slate-400 font-mono bg-slate-100 border-r border-slate-200 shrink-0">
+                  tokennow.in/chamber/
+                </span>
+                <input
+                  type="text"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^\w-]/g, ''))}
+                  placeholder="e.g. azad-medical"
+                  className="w-full px-3 py-2.5 text-xs font-mono font-bold text-slate-900 bg-transparent focus:outline-none"
+                  id="input-edit-chamber-slug"
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Alphanumeric characters and hyphens only (minimum 3 characters). Changing this will update your counter QR code.
+              </p>
             </div>
 
             {/* Chamber Photo Upload */}

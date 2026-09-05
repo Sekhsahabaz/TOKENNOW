@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" fill="none">
+  <defs>
+    <!-- Royal Blue Ticket Gradient -->
+    <linearGradient id="tnFavTicketGrad" x1="185" y1="65" x2="455" y2="335" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B46FF" />
+      <stop offset="50%" stop-color="#143DFE" />
+      <stop offset="100%" stop-color="#092BE2" />
+    </linearGradient>
+
+    <!-- Speed line gradient -->
+    <linearGradient id="tnFavStreakGrad" x1="70" y1="200" x2="165" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0055FF" />
+      <stop offset="100%" stop-color="#143DFE" />
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(-10, 45)">
+    <!-- 3 Speed Motion Streaks (Left) -->
+    <rect x="95" y="148" width="60" height="20" rx="10" fill="url(#tnFavStreakGrad)" />
+    <rect x="60" y="191" width="95" height="20" rx="10" fill="url(#tnFavStreakGrad)" />
+    <rect x="100" y="234" width="55" height="20" rx="10" fill="url(#tnFavStreakGrad)" />
+
+    <!-- Royal Blue Ticket with 4 Circular Scalloped Notches -->
+    <path
+      d="
+        M 245 65
+        L 292 65
+        A 28 28 0 0 1 348 65
+        L 395 65
+        A 48 48 0 0 1 455 113
+        L 455 172
+        A 28 28 0 0 1 455 228
+        L 455 287
+        A 48 48 0 0 1 395 335
+        L 348 335
+        A 28 28 0 0 1 292 335
+        L 245 335
+        A 48 48 0 0 1 185 287
+        L 185 228
+        A 28 28 0 0 1 185 172
+        L 185 113
+        A 48 48 0 0 1 245 65
+        Z
+      "
+      fill="url(#tnFavTicketGrad)"
+    />
+
+    <!-- Thick White Outline Silhouette for the Red 't' -->
+    <path
+      d="
+        M 320 125
+        C 334 125 344 135 344 148
+        V 178
+        H 372
+        C 384 178 393 187 393 198
+        C 393 209 384 218 372 218
+        H 344
+        V 252
+        C 344 266 352 273 365 273
+        C 372 273 379 271 384 267
+        C 394 260 406 267 406 279
+        C 406 291 391 303 365 303
+        C 328 303 302 284 302 246
+        V 218
+        H 275
+        C 263 218 254 209 254 198
+        C 254 187 263 178 275 178
+        H 302
+        V 148
+        C 302 135 312 125 320 125
+        Z
+      "
+      fill="#FFFFFF"
+      stroke="#FFFFFF"
+      stroke-width="18"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+    />
+
+    <!-- Central Vivid Red Lowercase 't' -->
+    <path
+      d="
+        M 320 125
+        C 334 125 344 135 344 148
+        V 178
+        H 372
+        C 384 178 393 187 393 198
+        C 393 209 384 218 372 218
+        H 344
+        V 252
+        C 344 266 352 273 365 273
+        C 372 273 379 271 384 267
+        C 394 260 406 267 406 279
+        C 406 291 391 303 365 303
+        C 328 303 302 284 302 246
+        V 218
+        H 275
+        C 263 218 254 209 254 198
+        C 254 187 263 178 275 178
+        H 302
+        V 148
+        C 302 135 312 125 320 125
+        Z
+      "
+      fill="#FF001A"
+    />
+  </g>
+</svg>

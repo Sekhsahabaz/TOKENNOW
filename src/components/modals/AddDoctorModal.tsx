@@ -26,7 +26,7 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
   const [languages, setLanguages] = useState<string[]>(['Bengali', 'Hindi', 'English']);
   const [roomNumber, setRoomNumber] = useState('');
   const [experienceYears, setExperienceYears] = useState(10);
-  const [consultationFee, setConsultationFee] = useState(500);
+  const [consultationFee, setConsultationFee] = useState<number | string>(500);
   const [dailyTokenLimit, setDailyTokenLimit] = useState(40);
   const [avgConsultationMinutes, setAvgConsultationMinutes] = useState(8);
   const [tokenPrefix, setTokenPrefix] = useState('AS');
@@ -34,6 +34,28 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
   const [todayTiming, setTodayTiming] = useState('05:00 PM - 08:30 PM');
   const [availableDays, setAvailableDays] = useState<string[]>(['Mon', 'Wed', 'Fri', 'Sat']);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Sanitize fee input: integer amount only, no negative values, no decimal values
+  const handleConsultationFeeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    if (raw === '') {
+      setConsultationFee('');
+      return;
+    }
+    const digitsOnly = raw.replace(/\D/g, '');
+    if (!digitsOnly) {
+      setConsultationFee('');
+    } else {
+      setConsultationFee(parseInt(digitsOnly, 10));
+    }
+  };
+
+  const handleFeeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Block decimals, exponents, and negative/positive signs
+    if (['.', ',', 'e', 'E', '+', '-'].includes(e.key)) {
+      e.preventDefault();
+    }
+  };
 
   // Auto-generate logical token prefix from name (e.g. Dr. Arindam Sen -> AS)
   const handleNameChange = (val: string) => {
@@ -87,6 +109,13 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
       return;
     }
 
+    // Validate custom consultation fee before submission
+    const parsedFee = typeof consultationFee === 'number' ? consultationFee : parseInt(String(consultationFee).trim(), 10);
+    if (isNaN(parsedFee) || parsedFee < 1 || !Number.isInteger(parsedFee)) {
+      showToast('Validation Error', 'Please enter a valid doctor consultation fee (minimum ₹1)', 'warning');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const newDoctor = await api.addDoctor(chamber.id, {
@@ -100,7 +129,7 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
         languages,
         roomNumber: roomNumber.trim() || undefined,
         experienceYears: Number(experienceYears),
-        consultationFee: Number(consultationFee),
+        consultationFee: parsedFee,
         dailyTokenLimit: Number(dailyTokenLimit),
         avgConsultationMinutes: Number(avgConsultationMinutes),
         tokenPrefix: tokenPrefix.trim().toUpperCase() || 'A',
@@ -330,40 +359,83 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
               </div>
             </div>
 
-            {/* Fee, Daily Tokens & Token Prefix Grid */}
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Cash Fee (₹) *
+            {/* Doctor Consultation Fee - Custom Numeric Amount */}
+            <div className="p-4 bg-blue-50/70 border border-blue-200/90 rounded-2xl space-y-2" id="section-doc-consultation-fee">
+              <div className="flex items-center justify-between">
+                <label htmlFor="input-doc-consultation-fee" className="text-xs font-black uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+                  <IndianRupee className="w-4 h-4 text-blue-600" />
+                  Consultation Fee (₹) *
                 </label>
+                {consultationFee && Number(consultationFee) >= 1 && (
+                  <span className="text-xs font-black text-blue-900 bg-blue-100/90 border border-blue-300/80 px-2.5 py-0.5 rounded-lg font-mono">
+                    ₹{consultationFee}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                Enter the doctor's consultation fee.
+              </p>
+              <div className="relative mt-1">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-slate-700 select-none">
+                  ₹
+                </span>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   required
-                  min={0}
-                  step={50}
+                  min={1}
+                  step={1}
                   value={consultationFee}
-                  onChange={(e) => setConsultationFee(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:border-blue-500 focus:outline-none"
+                  onChange={handleConsultationFeeChange}
+                  onKeyDown={handleFeeKeyDown}
+                  placeholder="500"
+                  className="w-full pl-9 pr-4 py-2.5 bg-white border border-blue-300 rounded-xl text-base font-black font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  id="input-doc-consultation-fee"
                 />
               </div>
 
+              {/* Quick Fill Presets for One-Tap Selection While Allowing Any Custom Fee */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] font-bold text-blue-900 uppercase">Quick Fill:</span>
+                {[100, 150, 200, 250, 375, 500, 750, 1000, 1250, 2000].map((preset) => (
+                  <button
+                    type="button"
+                    key={preset}
+                    onClick={() => setConsultationFee(preset)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors cursor-pointer border ${
+                      Number(consultationFee) === preset
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-100'
+                    }`}
+                  >
+                    ₹{preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Daily Tokens & Token Prefix Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Daily Max Tokens
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Daily Max Tokens *
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   required
                   min={5}
                   max={100}
                   value={dailyTokenLimit}
                   onChange={(e) => setDailyTokenLimit(Number(e.target.value))}
                   className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:border-blue-500 focus:outline-none"
+                  id="input-doc-daily-limit"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Token Prefix (Initials) *
                 </label>
                 <input
@@ -377,6 +449,7 @@ export const AddDoctorModal: React.FC<Props> = ({ isOpen, chamber, onClose }) =>
                   }}
                   placeholder="e.g. AS"
                   className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold uppercase focus:bg-white focus:border-blue-500 focus:outline-none"
+                  id="input-doc-token-prefix"
                 />
               </div>
             </div>

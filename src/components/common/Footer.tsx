@@ -20,6 +20,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { TokenNowLogo } from './TokenNowLogo';
 
 export const Footer: React.FC = () => {
   const {
@@ -97,20 +98,16 @@ export const Footer: React.FC = () => {
           {/* Col 1: Brand & Purpose (4 cols on lg) */}
           <div className="lg:col-span-4 space-y-4">
             <div
-              className="flex items-center gap-3 cursor-pointer group"
+              className="flex items-center cursor-pointer group"
               onClick={() => handleNavClick('home')}
             >
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-400/30 group-hover:scale-105 transition-transform">
-                <Activity className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-2xl font-black tracking-tight text-white leading-none">
-                  Token<span className="text-blue-400">Now</span>
-                </span>
-                <span className="block text-[10px] font-black uppercase tracking-wider text-blue-400 mt-0.5">
-                  Purulia Healthcare Gateway
-                </span>
-              </div>
+              <TokenNowLogo
+                variant="full"
+                theme="dark"
+                size="md"
+                showSlogan={true}
+                className="group-hover:opacity-95 transition-opacity"
+              />
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed font-normal">
@@ -125,7 +122,9 @@ export const Footer: React.FC = () => {
               </div>
               <div className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-mono font-bold text-white">+91 94340 12345 (OPD Helpline)</span>
+                <a href="tel:+919609685257" className="font-mono font-bold text-white hover:text-emerald-300 transition-colors">
+                  +91 96096 85257 (OPD Helpline)
+                </a>
               </div>
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-indigo-400 shrink-0" />

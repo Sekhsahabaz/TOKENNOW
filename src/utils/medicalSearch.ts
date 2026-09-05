@@ -255,6 +255,61 @@ export const SYMPTOM_DATABASE: SymptomMapping[] = [
       hi: 'नसों, दिमाग व मानसिक स्वास्थ्य'
     },
     icon: '🧠'
+  },
+  {
+    id: 'diabetes_endocrine',
+    specialtyTargets: ['General Physician', 'Internal Medicine', 'Endocrinology', 'Diabetologist'],
+    keywords: [
+      // Hindi / Hinglish
+      'sugar', 'sugar ka doctor', 'diabetes', 'madhumeha', 'thyroid', 'insulin', 'sugar badhna', 'endocrinologist',
+      // Bengali / Benglish
+      'sugar er daktar', 'diabetes daktar', 'madhumeho', 'thyroid daktar', 'sugar rog',
+      // English
+      'sugar', 'diabetes', 'thyroid', 'endocrine', 'endocrinology', 'diabetologist', 'hormone'
+    ],
+    labels: {
+      en: 'Diabetes & Thyroid',
+      bn: 'ডায়াবেটিস ও থাইরয়েড',
+      hi: 'शुगर, डायबिटीज व थायरॉइड'
+    },
+    icon: '🩸'
+  },
+  {
+    id: 'kidney_urology',
+    specialtyTargets: ['Urology', 'Nephrology', 'General Surgery'],
+    keywords: [
+      // Hindi / Hinglish
+      'kidney', 'kidney ka doctor', 'gurde ka doctor', 'peshab me jalan', 'pathri', 'stone', 'kidney stone',
+      'urology', 'urologist', 'mutra rog', 'peshab me khoon', 'prostate',
+      // Bengali / Benglish
+      'kidney daktar', 'kidney er daktar', 'pathorer daktar', 'peshab jala', 'mutro rog', 'urologist', 'stone rog',
+      // English
+      'kidney', 'kidney stone', 'stone', 'urology', 'urologist', 'nephrology', 'nephrologist', 'urine', 'prostate'
+    ],
+    labels: {
+      en: 'Kidney, Stone & Urology',
+      bn: 'কিডনি, পাথর ও ইউরোলজি',
+      hi: 'किडनी, पथरी व मूत्र रोग'
+    },
+    icon: '💧'
+  },
+  {
+    id: 'chest_pulmonology',
+    specialtyTargets: ['Pulmonology', 'Chest Specialist', 'General Physician', 'Respiratory Medicine'],
+    keywords: [
+      // Hindi / Hinglish
+      'saans ki bimari', 'saans fulna', 'dama', 'asthma', 'chest doctor', 'fephde ka doctor', 'tb', 'cough',
+      // Bengali / Benglish
+      'haphani', 'saas kosto', 'asthma daktar', 'buker daktar', 'chest specialist', 'tb daktar',
+      // English
+      'lungs', 'pulmonology', 'pulmonologist', 'asthma', 'breathing', 'respiratory', 'tb', 'bronchitis'
+    ],
+    labels: {
+      en: 'Lungs, Asthma & Pulmonology',
+      bn: 'ফুসফুস, হাঁপানি ও বক্ষব্যাধি',
+      hi: 'फेफड़े, सांस व दमा रोग'
+    },
+    icon: '🫁'
   }
 ];
 

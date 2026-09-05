@@ -25,11 +25,13 @@ import { LiveQueueTrackerModal } from './components/patient/LiveQueueTrackerModa
 
 import { ChamberDashboard } from './components/chamber/ChamberDashboard';
 import { WalkInTokenModal } from './components/chamber/WalkInTokenModal';
+import { ChamberPublicPage } from './components/chamber/ChamberPublicPage';
 import { DoctorDashboard } from './components/doctor/DoctorDashboard';
 import { SmartTvDisplay } from './components/tv/SmartTvDisplay';
 import { SuperAdminDashboard } from './components/admin/SuperAdminDashboard';
 
-import type { Doctor, Chamber, Token } from './types/index';
+import type { Doctor, Chamber, Token, DoctorSession, PublicChamberDoctor } from './types/index';
+import { api } from './utils/api';
 
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { normalizeRole } from './types/rbac';
@@ -41,25 +43,179 @@ const MainAppContent: React.FC = () => {
     setCurrentView,
     chambers,
     doctors,
+    tokens,
+    refreshData,
+    showToast,
     selectedChamberId,
     setSearchQuery,
+    isVoiceModalOpen,
+    closeVoiceModal,
     isNotificationModalOpen,
     closeNotificationModal,
     isWalkInModalOpen,
     closeWalkInModal,
+    openAuthModal,
+    adminToken,
   } = useApp();
 
   // Active modal selections
   const [selectedDoctorForDetails, setSelectedDoctorForDetails] = useState<Doctor | null>(null);
   const [selectedChamberForDetails, setSelectedChamberForDetails] = useState<Chamber | null>(null);
   const [selectedDoctorForBooking, setSelectedDoctorForBooking] = useState<Doctor | null>(null);
+  const [selectedSessionForBooking, setSelectedSessionForBooking] = useState<DoctorSession | null>(null);
   const [successToken, setSuccessToken] = useState<Token | null>(null);
   const [successDoctor, setSuccessDoctor] = useState<Doctor | null>(null);
   const [successChamber, setSuccessChamber] = useState<Chamber | null>(null);
   const [activeTrackingTokenRef, setActiveTrackingTokenRef] = useState<string | null>(null);
 
-  const handleStartBooking = (doctor: Doctor) => {
+  // Active chamber public slug from URL (/chamber/:slug, #/chamber/:slug, or ?chamber=slug)
+  const [activeChamberSlug, setActiveChamberSlug] = useState<string | null>(() => {
+    const path = window.location.pathname;
+    if (path.startsWith('/chamber/')) {
+      return path.replace(/^\/chamber\//, '').split('/')[0].split('?')[0].trim() || null;
+    }
+    const hash = window.location.hash;
+    if (hash.includes('/chamber/')) {
+      const parts = hash.split('/chamber/');
+      return parts[1]?.split('/')[0]?.split('?')[0]?.trim() || null;
+    }
+    const params = new URLSearchParams(window.location.search);
+    return params.get('chamber') || null;
+  });
+
+  const [pendingPublicDoctor, setPendingPublicDoctor] = useState<{
+    doctor: PublicChamberDoctor;
+    session?: DoctorSession;
+  } | null>(null);
+
+  // Synchronize URL changes with activeChamberSlug
+  React.useEffect(() => {
+    const handleUrlChange = () => {
+      const path = window.location.pathname;
+      if (path.startsWith('/chamber/')) {
+        const slug = path.replace(/^\/chamber\//, '').split('/')[0].split('?')[0].trim();
+        if (slug) {
+          setActiveChamberSlug(slug);
+          return;
+        }
+      }
+      const hash = window.location.hash;
+      if (hash.includes('/chamber/')) {
+        const parts = hash.split('/chamber/');
+        const slug = parts[1]?.split('/')[0]?.split('?')[0]?.trim();
+        if (slug) {
+          setActiveChamberSlug(slug);
+          return;
+        }
+      }
+      const params = new URLSearchParams(window.location.search);
+      const qSlug = params.get('chamber');
+      if (qSlug) {
+        setActiveChamberSlug(qSlug);
+        return;
+      }
+      if (!path.startsWith('/chamber/') && !hash.includes('/chamber/')) {
+        setActiveChamberSlug(null);
+      }
+    };
+
+    window.addEventListener('popstate', handleUrlChange);
+    window.addEventListener('hashchange', handleUrlChange);
+    return () => {
+      window.removeEventListener('popstate', handleUrlChange);
+      window.removeEventListener('hashchange', handleUrlChange);
+    };
+  }, []);
+
+  // When user logs in, if they initiated booking from public chamber page, proceed to reservation
+  React.useEffect(() => {
+    if (currentUser && currentUser.role === 'patient' && pendingPublicDoctor) {
+      const { doctor, session } = pendingPublicDoctor;
+      const resolvedDoc = (doctors.find((d) => d.id === doctor.id) || doctor) as Doctor;
+      setSelectedDoctorForBooking(resolvedDoc);
+      setSelectedSessionForBooking(session || null);
+      setPendingPublicDoctor(null);
+    }
+  }, [currentUser, pendingPublicDoctor, doctors]);
+
+  const handleStartBookingFromPublicPage = (doctor: PublicChamberDoctor, session?: DoctorSession) => {
+    if (!currentUser || currentUser.role !== 'patient') {
+      setPendingPublicDoctor({ doctor, session });
+      openAuthModal('patient');
+      showToast('Authentication Required', 'Please sign in or register to reserve your token.', 'warning');
+      return;
+    }
+
+    const resolvedDoc = (doctors.find((d) => d.id === doctor.id) || doctor) as Doctor;
+    setSelectedDoctorForBooking(resolvedDoc);
+    setSelectedSessionForBooking(session || null);
+  };
+
+  // Handle gateway return URL and tracking URL
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paymentSuccess = params.get('payment_success');
+    const tokenId = params.get('token_id');
+    const tokenNum = params.get('token_num');
+    const trackParam = params.get('track');
+    const path = window.location.pathname;
+
+    if (trackParam) {
+      setActiveTrackingTokenRef(trackParam);
+    } else if (path.startsWith('/track/')) {
+      const ref = path.replace(/^\/track\//, '').trim();
+      if (ref) {
+        setActiveTrackingTokenRef(ref);
+      }
+    }
+
+    if (paymentSuccess === 'true' && (tokenId || tokenNum)) {
+      const refOrId = tokenId || tokenNum || '';
+      
+      // Fetch fresh server-verified token, doctor, and chamber directly from API
+      // to eliminate any reliance on stale client-side state
+      api.trackToken(refOrId, adminToken || undefined)
+        .then((data) => {
+          if (data && data.token) {
+            setSuccessToken(data.token);
+            if (data.doctor) setSuccessDoctor(data.doctor);
+            if (data.chamber) setSuccessChamber(data.chamber);
+            showToast('Payment Verified!', `Token ${data.token.tokenNumber} is guaranteed & live in chamber queue!`, 'success');
+          }
+          refreshData();
+        })
+        .catch(() => {
+          // Resilient fallback: refresh store and locate token
+          refreshData().then(() => {
+            api.getAllTokens().then((allTokens) => {
+              const found = allTokens.find((t) => t.id === tokenId || t.tokenNumber === tokenNum);
+              if (found) {
+                setSuccessToken(found);
+                api.getDoctors().then((allDocs) => {
+                  setSuccessDoctor(allDocs.find((d) => d.id === found.doctorId) || null);
+                });
+                api.getChambers().then((allChams) => {
+                  setSuccessChamber(allChams.find((c) => c.id === found.chamberId) || null);
+                });
+                showToast('Payment Verified!', `Token ${found.tokenNumber} is confirmed!`, 'success');
+              }
+            }).catch(() => {});
+          });
+        });
+
+      // Clear search params cleanly without reload
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, [refreshData, showToast]);
+
+  const handleStartBooking = (doctor: Doctor, session?: DoctorSession) => {
+    if (!currentUser || currentUser.role !== 'patient') {
+      openAuthModal('patient');
+      showToast('Authentication Required', 'Please sign in or create a patient account to book an OPD token.', 'warning');
+      return;
+    }
     setSelectedDoctorForBooking(doctor);
+    setSelectedSessionForBooking(session || null);
   };
 
   const handleBookingSuccess = (token: Token, doctor: Doctor, chamber: Chamber) => {
@@ -107,6 +263,63 @@ const MainAppContent: React.FC = () => {
           </button>
         </div>
         <SmartTvDisplay />
+      </div>
+    );
+  }
+
+  // If viewing a public chamber page via URL or QR scan
+  if (activeChamberSlug) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900 selection:bg-blue-600 selection:text-white" id="tokennow-public-chamber-view">
+        <ChamberPublicPage
+          slug={activeChamberSlug}
+          onBookDoctor={handleStartBookingFromPublicPage}
+          onBack={() => {
+            setActiveChamberSlug(null);
+            if (window.location.pathname.startsWith('/chamber/')) {
+              window.history.pushState({}, '', '/');
+            } else if (window.location.hash.includes('/chamber/')) {
+              window.location.hash = '';
+            }
+          }}
+        />
+
+        {/* Global Modals needed during public booking */}
+        <AuthModal />
+        <NotificationSettingsModal
+          isOpen={isNotificationModalOpen}
+          onClose={closeNotificationModal}
+        />
+
+        {/* ₹20 Token Reservation & 3-Minute Hold Modal */}
+        <TokenReservationModal
+          doctor={selectedDoctorForBooking}
+          chamber={
+            chambers.find((c) => c.id === selectedDoctorForBooking?.chamberId) ||
+            chambers.find((c) => c.slug === activeChamberSlug)
+          }
+          session={selectedSessionForBooking}
+          onClose={() => {
+            setSelectedDoctorForBooking(null);
+            setSelectedSessionForBooking(null);
+          }}
+          onBookingSuccess={handleBookingSuccess}
+        />
+
+        {/* Payment Success & Digital Token Pass Modal */}
+        <PaymentSuccessModal
+          token={successToken}
+          doctor={successDoctor}
+          chamber={successChamber}
+          onClose={() => setSuccessToken(null)}
+          onTrackToken={handleOpenTracker}
+        />
+
+        {/* Live Turn Queue Tracker Modal */}
+        <LiveQueueTrackerModal
+          tokenIdOrRef={activeTrackingTokenRef}
+          onClose={() => setActiveTrackingTokenRef(null)}
+        />
       </div>
     );
   }
@@ -170,8 +383,8 @@ const MainAppContent: React.FC = () => {
       {/* Footer - only shown for public patient/visitor views */}
       {!isChamberStaffOrOwner && canonicalRole !== 'ADMIN' && <Footer />}
 
-      {/* Mobile Sticky Bottom Navigation - only for patient/visitor views */}
-      {canonicalRole === 'PATIENT' && <MobileBottomNav />}
+      {/* Mobile Sticky Bottom Navigation - Role-specific tabs */}
+      <MobileBottomNav />
 
       {/* Real-time Push Alert Banner */}
       <LiveCallAlertToast />
@@ -185,7 +398,11 @@ const MainAppContent: React.FC = () => {
         isOpen={isNotificationModalOpen}
         onClose={closeNotificationModal}
       />
-      <VoiceSearchModal onSearchVoiceResult={handleVoiceSearchResult} />
+      <VoiceSearchModal
+        isOpen={isVoiceModalOpen}
+        onClose={closeVoiceModal}
+        onSearchResult={handleVoiceSearchResult}
+      />
 
       {/* Doctor Details Modal */}
       <DoctorDetailsModal
@@ -206,8 +423,15 @@ const MainAppContent: React.FC = () => {
       {/* ₹20 Token Reservation & 3-Minute Hold Modal */}
       <TokenReservationModal
         doctor={selectedDoctorForBooking}
-        chamber={chambers.find((c) => c.id === selectedDoctorForBooking?.chamberId)}
-        onClose={() => setSelectedDoctorForBooking(null)}
+        chamber={
+          chambers.find((c) => c.id === selectedDoctorForBooking?.chamberId) ||
+          chambers.find((c) => c.slug === activeChamberSlug)
+        }
+        session={selectedSessionForBooking}
+        onClose={() => {
+          setSelectedDoctorForBooking(null);
+          setSelectedSessionForBooking(null);
+        }}
         onBookingSuccess={handleBookingSuccess}
       />
 
@@ -229,13 +453,6 @@ const MainAppContent: React.FC = () => {
       {/* Reception / Counter Walk-In Token Modal */}
       <WalkInTokenModal
         isOpen={isWalkInModalOpen}
-        chamber={
-          chambers.find((c) => c.id === selectedChamberId) ||
-          chambers.find((c) => c.id === currentUser?.linkedChamberId) ||
-          chambers[0] ||
-          null
-        }
-        doctors={doctors}
         onClose={closeWalkInModal}
       />
     </div>

@@ -18,11 +18,14 @@ import {
   Ticket,
   ChevronDown,
   Sparkles,
-  Users
+  Users,
+  ShieldCheck,
+  Shield
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { pushNotifications } from '../../utils/pushNotifications';
 import type { LanguageCode } from '../../utils/i18n';
+import { TokenNowLogo } from '../common/TokenNowLogo';
 
 interface Props {
   onOpenVoiceSearch?: () => void;
@@ -34,6 +37,7 @@ export const PatientHeader: React.FC<Props> = () => {
     currentView,
     setCurrentView,
     openAuthModal,
+    openSecretAdminModal,
     openChamberRegistrationModal,
     openNotificationModal,
     logout,
@@ -106,26 +110,16 @@ export const PatientHeader: React.FC<Props> = () => {
         <div className="flex items-center justify-between h-14 sm:h-16 lg:h-20 gap-1.5 sm:gap-4">
           {/* Brand Identity */}
           <div
-            className="flex items-center gap-2 sm:gap-3 cursor-pointer shrink-0 select-none group"
+            className="flex items-center cursor-pointer shrink-0 select-none group"
             onClick={() => setCurrentView('home')}
             id="patient-brand-logo"
           >
-            <div className="w-8 h-8 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-md shadow-blue-500/20 ring-1 ring-blue-400/30 group-hover:scale-105 transition-transform shrink-0">
-              <Activity className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <span className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight text-slate-900 leading-none">
-                  Token<span className="text-blue-600">Now</span>
-                </span>
-                <span className="hidden sm:inline-flex px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 rounded-md border border-blue-200">
-                  Purulia OPD
-                </span>
-              </div>
-              <p className="hidden md:block text-[11px] font-semibold text-slate-500 tracking-wide mt-0.5">
-                Book Now. Track Your Turn.
-              </p>
-            </div>
+            <TokenNowLogo
+              variant="full"
+              size="md"
+              showSlogan={true}
+              className="group-hover:opacity-95 transition-opacity"
+            />
           </div>
 
           {/* Desktop Navigation Links */}
@@ -264,16 +258,18 @@ export const PatientHeader: React.FC<Props> = () => {
               {isSoundEnabled ? <Volume2 className="w-4 h-4 text-emerald-600" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
             </button>
 
-            {/* List Chamber / Clinic Button - Only for visitors on large screens */}
+            {/* List Chamber Button - Only for visitors on large screens */}
             {!currentUser && (
-              <button
-                onClick={openChamberRegistrationModal}
-                className="hidden xl:flex items-center gap-1.5 px-3.5 py-2 text-xs font-black text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200 shadow-2xs min-h-[40px]"
-                id="btn-patient-list-chamber"
-              >
-                <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                <span>List Chamber</span>
-              </button>
+              <div className="hidden xl:flex items-center gap-1.5">
+                <button
+                  onClick={openChamberRegistrationModal}
+                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-black text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200 shadow-2xs min-h-[40px]"
+                  id="btn-patient-list-chamber"
+                >
+                  <Building2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>List Chamber</span>
+                </button>
+              </div>
             )}
 
             {/* Patient Auth / Profile Button */}
@@ -385,12 +381,7 @@ export const PatientHeader: React.FC<Props> = () => {
           <div className="relative w-[85%] max-w-[320px] bg-white h-full flex flex-col shadow-2xl z-10 transition-transform duration-300 transform translate-x-0">
             {/* Header row in drawer */}
             <div className="flex items-center justify-between p-4 border-b border-slate-100 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-black text-xs shadow-md">
-                  <Activity className="w-5 h-5" />
-                </div>
-                <span className="font-black text-slate-900 text-base tracking-tight">TokenNow</span>
-              </div>
+              <TokenNowLogo variant="compact" size="sm" />
               <button
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer transition-colors"
@@ -548,20 +539,20 @@ export const PatientHeader: React.FC<Props> = () => {
                           openAuthModal('chamber_admin');
                           setIsMobileMenuOpen(false);
                         }}
-                        className="p-3 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer border border-slate-200 hover:border-emerald-200 transition-colors shadow-xs"
+                        className="p-2.5 bg-white hover:bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer border border-slate-200 hover:border-emerald-200 transition-colors shadow-xs"
                       >
                         <Building2 className="w-4 h-4 text-emerald-600" />
-                        <span>Chamber</span>
+                        <span>Chamber Login</span>
                       </button>
                       <button
                         onClick={() => {
                           openAuthModal('doctor');
                           setIsMobileMenuOpen(false);
                         }}
-                        className="p-3 bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer border border-slate-200 hover:border-indigo-200 transition-colors shadow-xs"
+                        className="p-2.5 bg-white hover:bg-indigo-50 text-indigo-700 text-[11px] font-bold rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer border border-slate-200 hover:border-indigo-200 transition-colors shadow-xs"
                       >
                         <Stethoscope className="w-4 h-4 text-indigo-600" />
-                        <span>Doctor</span>
+                        <span>Doctor Login</span>
                       </button>
                     </div>
                   </div>

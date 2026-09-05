@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { soundEffects } from '../../utils/soundEffects';
+import { TokenNowLogo } from '../common/TokenNowLogo';
+import { ChamberNotificationBell } from '../chamber/ChamberNotificationBell';
 
 export const DoctorHeader: React.FC = () => {
   const {
@@ -113,23 +115,14 @@ export const DoctorHeader: React.FC = () => {
           {/* Left: Brand + Doctor Identity */}
           <div className="flex items-center gap-1.5 sm:gap-3.5 min-w-0">
             <div
-              className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer shrink-0 select-none"
+              className="flex items-center gap-2 cursor-pointer shrink-0 select-none"
               onClick={() => setCurrentView('doctor_dashboard')}
               id="doctor-brand-logo"
             >
-              <div className="w-8 h-8 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-lg shadow-indigo-600/30 shrink-0">
-                <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight text-white leading-none">
-                    Token<span className="text-indigo-400">Now</span>
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    OPD
-                  </span>
-                </div>
-              </div>
+              <TokenNowLogo variant="compact" theme="dark" size="sm" />
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                OPD
+              </span>
             </div>
 
             {/* Doctor Info Pill */}
@@ -232,6 +225,8 @@ export const DoctorHeader: React.FC = () => {
 
           {/* Right Action Controls */}
           <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+            <ChamberNotificationBell chamberId={activeDoctor?.chamberId} />
+
             {/* Quick Next Patient Call Button */}
             <button
               onClick={handleNextPatientCall}

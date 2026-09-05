@@ -21,7 +21,7 @@ export const EditDoctorModal: React.FC<Props> = ({ isOpen, doctor, onClose }) =>
   const [roomNumber, setRoomNumber] = useState<string>('');
   const [tokenPrefix, setTokenPrefix] = useState<string>('');
   const [experienceYears, setExperienceYears] = useState<number>(10);
-  const [consultationFee, setConsultationFee] = useState<number>(500);
+  const [consultationFee, setConsultationFee] = useState<number | string>(500);
   const [dailyTokenLimit, setDailyTokenLimit] = useState<number>(40);
   const [avgConsultationMinutes, setAvgConsultationMinutes] = useState<number>(8);
   const [todayTiming, setTodayTiming] = useState<string>('');
@@ -29,6 +29,27 @@ export const EditDoctorModal: React.FC<Props> = ({ isOpen, doctor, onClose }) =>
   const [qualification, setQualification] = useState<string>('');
   const [isBookingLive, setIsBookingLive] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Sanitize fee input: integer amount only, no negative values, no decimal values
+  const handleConsultationFeeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    if (raw === '') {
+      setConsultationFee('');
+      return;
+    }
+    const digitsOnly = raw.replace(/\D/g, '');
+    if (!digitsOnly) {
+      setConsultationFee('');
+    } else {
+      setConsultationFee(parseInt(digitsOnly, 10));
+    }
+  };
+
+  const handleFeeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (['.', ',', 'e', 'E', '+', '-'].includes(e.key)) {
+      e.preventDefault();
+    }
+  };
 
   useEffect(() => {
     if (doctor) {
@@ -51,6 +72,14 @@ export const EditDoctorModal: React.FC<Props> = ({ isOpen, doctor, onClose }) =>
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Validate custom consultation fee before submission
+    const parsedFee = typeof consultationFee === 'number' ? consultationFee : parseInt(String(consultationFee).trim(), 10);
+    if (isNaN(parsedFee) || parsedFee < 1 || !Number.isInteger(parsedFee)) {
+      showToast('Validation Error', 'Please enter a valid doctor consultation fee (minimum ₹1)', 'warning');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const updated = await api.updateDoctor(doctor.id, {
@@ -59,7 +88,7 @@ export const EditDoctorModal: React.FC<Props> = ({ isOpen, doctor, onClose }) =>
         roomNumber: roomNumber.trim() || '',
         tokenPrefix: tokenPrefix.trim().toUpperCase() || generateDoctorTokenPrefix(name),
         experienceYears: Number(experienceYears),
-        consultationFee: Number(consultationFee),
+        consultationFee: parsedFee,
         dailyTokenLimit: Number(dailyTokenLimit),
         avgConsultationMinutes: Number(avgConsultationMinutes),
         todayTiming,
@@ -194,41 +223,51 @@ export const EditDoctorModal: React.FC<Props> = ({ isOpen, doctor, onClose }) =>
             </div>
 
             {/* Consultation Fee - Flexible and Custom */}
-            <div className="p-4 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-2">
-              <label className="block text-xs font-black uppercase tracking-wider text-blue-950">
-                Doctor Cash Consultation Fee (₹) *
-              </label>
-              <p className="text-[11px] text-blue-700">
-                Chamber can set any custom fee for this doctor (e.g. ₹0 for free checkups, ₹200, ₹350, ₹500, ₹1000, etc.). Collected physically in cash at clinic desk.
+            <div className="p-4 bg-blue-50/70 rounded-2xl border border-blue-200/90 space-y-2" id="section-edit-doc-consultation-fee">
+              <div className="flex items-center justify-between">
+                <label htmlFor="input-edit-doc-fee" className="text-xs font-black uppercase tracking-wider text-blue-950">
+                  Doctor Cash Consultation Fee (₹) *
+                </label>
+                {consultationFee && Number(consultationFee) >= 1 && (
+                  <span className="text-xs font-black text-blue-900 bg-blue-100/90 border border-blue-300/80 px-2.5 py-0.5 rounded-lg font-mono">
+                    ₹{consultationFee}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                Enter the doctor's consultation fee.
               </p>
               <div className="relative mt-1">
-                <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-900 font-bold font-mono text-sm">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-slate-700 select-none">
                   ₹
-                </div>
+                </span>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   required
-                  min={0}
-                  step={10}
+                  min={1}
+                  step={1}
                   value={consultationFee}
-                  onChange={(e) => setConsultationFee(Number(e.target.value))}
-                  placeholder="Set custom fee amount (₹)"
-                  className="w-full pl-9 pr-4 py-2.5 bg-white border border-blue-300 rounded-xl text-base font-black font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  onChange={handleConsultationFeeChange}
+                  onKeyDown={handleFeeKeyDown}
+                  placeholder="500"
+                  className="w-full pl-9 pr-4 py-2.5 bg-white border border-blue-300 rounded-xl text-base font-black font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   id="input-edit-doc-fee"
                 />
               </div>
 
               {/* Quick Fee Preset Badges */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[10px] font-bold text-blue-900 uppercase">Presets:</span>
-                {[0, 100, 200, 300, 400, 500, 700, 1000, 1500].map((preset) => (
+                <span className="text-[10px] font-bold text-blue-900 uppercase">Quick Fill:</span>
+                {[100, 150, 200, 250, 375, 500, 750, 1000, 1250, 2000].map((preset) => (
                   <button
                     type="button"
                     key={preset}
                     onClick={() => setConsultationFee(preset)}
                     className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors cursor-pointer border ${
-                      consultationFee === preset
-                        ? 'bg-blue-600 text-white border-blue-600'
+                      Number(consultationFee) === preset
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-100'
                     }`}
                   >

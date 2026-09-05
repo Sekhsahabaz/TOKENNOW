@@ -9,11 +9,15 @@ export interface ChamberTokenSettings {
 }
 
 export interface ChamberBookingSettings {
-  bookingOpensHoursBefore: number; // default 24
-  bookingClosesHoursBefore: number; // default 1
-  autoOpenBooking: boolean; // default true
+  defaultMode: 'AUTOMATIC' | 'MANUAL'; // default 'AUTOMATIC'
+  advanceBookingMinutes: number; // default 1440 (24h)
+  autoCloseMinutesBefore: number; // default 0 (at session start)
   allowWalkins: boolean; // default true
-  status: 'OPEN' | 'CLOSED' | 'PAUSED';
+  allowOnlineBooking: boolean; // default true
+  bookingOpensHoursBefore?: number; // legacy alias
+  bookingClosesHoursBefore?: number; // legacy alias
+  autoOpenBooking?: boolean;
+  status?: 'OPEN' | 'CLOSED' | 'PAUSED';
 }
 
 export interface ChamberStaff {
@@ -41,9 +45,22 @@ export interface DoctorSchedule {
   maxTokens: number; // 30
   onlineTokenLimit?: number; // e.g. 20
   offlineTokenLimit?: number; // e.g. 10
+  bookingMode?: 'AUTOMATIC' | 'MANUAL';
+  advanceBookingMinutes?: number;
+  autoCloseMinutesBefore?: number;
+  allowWalkins?: boolean;
+  allowOnlineBooking?: boolean;
   bookingOpensHoursBefore?: number; // 24
   bookingClosesHoursBefore?: number; // 1
   isActive: boolean;
+  createdAt: string;
+}
+
+export interface DoctorChamber {
+  id: string;
+  doctorId: string;
+  chamberId: string;
+  status: 'ACTIVE' | 'INACTIVE';
   createdAt: string;
 }
 
@@ -63,8 +80,18 @@ export interface DoctorSession {
   offlineTokenLimit: number;
   bookingOpenAt: string; // ISO string
   bookingCloseAt: string; // ISO string
-  status: 'SCHEDULED' | 'BOOKING_NOT_OPEN' | 'BOOKING_OPEN' | 'PAUSED' | 'FULL' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-  manualBookingOverride?: 'OPEN' | 'CLOSED' | 'PAUSED' | null;
+  sessionStartIso?: string;
+  sessionEndIso?: string;
+  bookingMode?: 'AUTOMATIC' | 'MANUAL'; // 'AUTOMATIC' or 'MANUAL'
+  advanceBookingMinutes?: number; // e.g. 1440 (24h)
+  autoCloseMinutesBefore?: number; // e.g. 0 (at session start), 15, 30, 60
+  allowWalkins?: boolean; // default true
+  allowOnlineBooking?: boolean; // default true
+  status: 'SCHEDULED' | 'BOOKING_NOT_OPEN' | 'BOOKING_OPEN' | 'PAUSED' | 'FULL' | 'CLOSED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  manualBookingOverride?: 'MANUAL_ON' | 'MANUAL_OFF' | 'PAUSED' | 'OPEN' | 'CLOSED' | null;
+  manualOverrideReason?: string;
+  manualOverrideUpdatedAt?: string;
+  manualOverrideActor?: string;
   currentTokenNumber: string | null;
   nextUpcomingToken: string | null;
   tokensIssued: number;
@@ -76,11 +103,60 @@ export interface DoctorSession {
   updatedAt: string;
 }
 
+export interface TokenBookingStatusInfo {
+  sessionId: string;
+  doctorId: string;
+  chamberId: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  status: 'BOOKING_OPEN' | 'BOOKING_NOT_OPEN' | 'PAUSED' | 'FULL' | 'CLOSED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  statusLabel: string;
+  statusColor: 'green' | 'red' | 'yellow' | 'orange' | 'gray';
+  bookingMode: 'AUTOMATIC' | 'MANUAL';
+  manualOverride: 'MANUAL_ON' | 'MANUAL_OFF' | 'PAUSED' | 'OPEN' | 'CLOSED' | null;
+  manualOverrideReason?: string;
+  manualOverrideUpdatedAt?: string;
+  manualOverrideActor?: string;
+  bookingOpenAt: string;
+  bookingCloseAt: string;
+  sessionStartIso: string;
+  sessionEndIso: string;
+  advanceBookingMinutes: number;
+  autoCloseMinutesBefore: number;
+  tokensIssued: number;
+  onlineTokensCount: number;
+  offlineTokensCount: number;
+  maxTokens: number;
+  onlineTokenLimit: number;
+  offlineTokenLimit: number;
+  availableOnlineTokens: number;
+  allowWalkins: boolean;
+  allowOnlineBooking: boolean;
+  doctorShiftStatus: Doctor['shiftStatus'];
+  doctorIsAvailableToday: boolean;
+  isBookingActive: boolean;
+  rejectionReason?: string;
+}
+
+export interface ChamberQrAnalytics {
+  scans: number;
+  pageVisits: number;
+  bookClicks: number;
+  confirmedBookings: number;
+  lastScannedAt?: string;
+}
+
 export interface Chamber {
   id: string;
+  loginId?: string;
+  password?: string;
   ownerUserId?: string;
   name: string;
   slug?: string;
+  qrPublicUrl?: string;
+  qrCodeDataUrl?: string;
+  qrAnalytics?: ChamberQrAnalytics;
   area: string;
   fullAddress: string;
   city?: string;
@@ -108,8 +184,31 @@ export interface Chamber {
   bookingSettings?: ChamberBookingSettings;
   staff?: ChamberStaff[];
   createdAt: string;
+  updatedAt?: string;
   rating?: number;
   reviewCount?: number;
+}
+
+export interface PublicChamberDoctor extends Doctor {
+  todaySession?: DoctorSession | null;
+  todaySchedule?: string;
+  bookingStatusLabel?: string;
+  bookingStatusColor?: 'green' | 'red' | 'yellow' | 'gray';
+  isBookingOpen?: boolean;
+  nextAvailableTokenNumber?: string | null;
+  currentServingTokenNumber?: string | null;
+  waitingCount?: number;
+  estimatedWaitMinutes?: number;
+}
+
+export interface PublicChamberData {
+  chamber: Chamber;
+  doctors: PublicChamberDoctor[];
+  sessions: DoctorSession[];
+  bookingOpen: boolean;
+  bookingStatusNote?: string;
+  qrPublicUrl: string;
+  qrCodeDataUrl?: string;
 }
 
 export interface ChamberAnalytics {
@@ -283,6 +382,8 @@ export interface PlatformUser {
   name: string;
   phone: string;
   email?: string;
+  loginId?: string;
+  password?: string;
   photoURL?: string;
   linkedChamberId?: string;
   linkedDoctorId?: string;
@@ -308,6 +409,10 @@ export interface PlatformStats {
   platformRevenueToday: number; // total ₹20 fees collected today
   totalCompletedConsultations: number;
   activeQueuesCount: number;
+  totalPlatformRevenue?: number;
+  totalChamberRevenue?: number;
+  totalOnlineBookings?: number;
+  totalWalkinBookings?: number;
 }
 
 export type PaymentStatus = 
@@ -332,7 +437,7 @@ export interface PaymentFeeConfig {
 export interface PaymentOrder {
   id: string; // pord_...
   gatewayOrderId: string; // order_...
-  gatewayProvider?: 'razorpay' | 'cashfree' | 'phonepe' | 'mock';
+  gatewayProvider?: 'cashfree' | 'phonepe' | 'mock';
   tokenId: string;
   tokenNumber: string;
   patientUserId: string;
@@ -362,6 +467,7 @@ export interface PlatformTransaction {
   paymentOrderId: string;
   gatewayPaymentId: string;
   gatewayOrderId: string;
+  gatewayProvider?: 'cashfree' | 'phonepe' | 'mock' | string;
   tokenId: string;
   tokenNumber: string;
   patientUserId: string;
@@ -464,3 +570,70 @@ export interface FinancialAnalyticsSummary {
   totalTransactionsCount?: number;
   unresolvedAnomaliesCount?: number;
 }
+
+export type NotificationEventType =
+  | 'TOKEN_BOOKED'
+  | 'TOKEN_CANCELLED'
+  | 'TOKEN_RESCHEDULED'
+  | 'DOCTOR_SESSION_STARTED'
+  | 'DOCTOR_SESSION_ENDED'
+  | 'QUEUE_DELAY'
+  | 'DOCTOR_DELAYED'
+  | 'DOCTOR_STATUS_CHANGED'
+  | 'SESSION_DELAY_ANNOUNCED'
+  | 'WALK_IN_TOKEN'
+  | 'NEW_CHAMBER_REGISTERED'
+  | 'TOKEN_CALLED'
+  | 'TOKEN_APPROACHING';
+
+export interface ChamberNotification {
+  id: string; // notif_...
+  idempotencyKey?: string; // e.g. "TOKEN_BOOKED:tok_123"
+  chamberId: string;
+  doctorId: string;
+  bookingId?: string; // paymentOrderId or booking ref
+  tokenId: string;
+  tokenNumber: string;
+  patientId?: string;
+  patientPhone?: string;
+  patientName: string;
+  patientAge?: number;
+  patientGender?: string;
+  doctorName: string;
+  doctorSpecialty?: string;
+  sessionName?: string;
+  sessionTime?: string;
+  eventType: NotificationEventType;
+  title: string;
+  message: string;
+  bookingType: 'online' | 'walk-in';
+  paymentStatus: 'PAID' | 'UNPAID' | 'FREE';
+  amountInr?: number;
+  isRead: boolean;
+  createdAt: string;
+  readAt?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ChamberNotificationSettings {
+  chamberId: string;
+  masterEnabled: boolean; // default true
+  newTokenBooking: boolean; // default true
+  walkInBooking: boolean; // default false
+  tokenCancellation: boolean; // default true
+  tokenRescheduled: boolean; // default true
+  doctorDelay: boolean; // default false
+  queueDelay: boolean; // default false
+  soundEnabled: boolean; // default false
+  audioTrack?: string;
+  volume?: number;
+  desktopAlertsEnabled?: boolean;
+  visualBannerEnabled?: boolean;
+  repeatAlerts?: boolean;
+  repeatCount?: number;
+  enabledEventTypes?: NotificationEventType[];
+  browserEnabled: boolean; // default false
+  inAppAlerts: boolean; // default true
+  updatedAt: string;
+}
+

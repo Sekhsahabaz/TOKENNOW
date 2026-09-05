@@ -19,6 +19,8 @@ import {
   X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { TokenNowLogo } from '../common/TokenNowLogo';
+import { ChamberNotificationBell } from '../chamber/ChamberNotificationBell';
 
 export const ChamberHeader: React.FC = () => {
   const {
@@ -96,23 +98,14 @@ export const ChamberHeader: React.FC = () => {
           {/* Left: Brand + Chamber Switcher Dropdown */}
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <div
-              className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer shrink-0 select-none"
+              className="flex items-center gap-2 cursor-pointer shrink-0 select-none"
               onClick={() => setCurrentView('chamber_dashboard')}
               id="chamber-brand-logo"
             >
-              <div className="w-8 h-8 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-lg shadow-emerald-600/30 shrink-0">
-                <Building2 className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight text-white leading-none">
-                    Token<span className="text-emerald-400">Now</span>
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Chamber
-                  </span>
-                </div>
-              </div>
+              <TokenNowLogo variant="compact" theme="dark" size="sm" />
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Chamber
+              </span>
             </div>
 
             {/* Logged-in Chamber Badge (Locked to active chamber desk) */}
@@ -166,13 +159,15 @@ export const ChamberHeader: React.FC = () => {
 
           {/* Right Action Controls for Chamber Operator */}
           <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+            <ChamberNotificationBell chamberId={activeChamber?.id} />
+
             {/* Quick Action: Issue Walk-In Token */}
             <button
               onClick={() => {
                 if (currentView !== 'chamber_dashboard') {
                   setCurrentView('chamber_dashboard');
                 }
-                openWalkInModal();
+                openWalkInModal({ chamberId: activeChamber?.id });
               }}
               className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl flex items-center gap-1 sm:gap-1.5 transition-all shadow-md shadow-emerald-500/20 cursor-pointer shrink-0 min-h-[36px] sm:min-h-[40px]"
               id="btn-chamber-issue-counter-token"

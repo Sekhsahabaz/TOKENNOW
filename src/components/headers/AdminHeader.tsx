@@ -18,6 +18,8 @@ import {
   X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { TokenNowLogo } from '../common/TokenNowLogo';
+import { AdminNotificationBell } from '../admin/AdminNotificationBell';
 
 export const AdminHeader: React.FC = () => {
   const {
@@ -73,23 +75,14 @@ export const AdminHeader: React.FC = () => {
           {/* Left Brand */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div
-              className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer shrink-0 select-none"
+              className="flex items-center gap-2 cursor-pointer shrink-0 select-none"
               onClick={() => setCurrentView('admin_dashboard')}
               id="admin-brand-logo"
             >
-              <div className="w-8 h-8 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-600/30 shrink-0">
-                <Activity className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight text-white leading-none">
-                    Token<span className="text-purple-400">Now</span>
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                    Master
-                  </span>
-                </div>
-              </div>
+              <TokenNowLogo variant="compact" theme="dark" size="sm" />
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                Master
+              </span>
             </div>
           </div>
 
@@ -126,6 +119,8 @@ export const AdminHeader: React.FC = () => {
 
           {/* Right Admin Controls */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <AdminNotificationBell />
+
             <div className="relative">
               <button
                 onClick={() => setIsAdminMenuOpen(!isAdminMenuOpen)}

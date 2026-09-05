@@ -11,13 +11,17 @@ import {
   Sparkles,
   Smartphone,
   Check,
+  CheckCheck,
   Trash2,
   Send,
-  MessageSquare,
-  ShieldCheck
+  Sliders,
+  Radio,
+  ArrowRight
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { pushNotifications, type NotificationLog } from '../../utils/pushNotifications';
+import { api } from '../../utils/api';
+import type { ChamberNotification } from '../../types/index';
 
 interface Props {
   isOpen: boolean;
@@ -31,24 +35,39 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
     isSpeechEnabled,
     toggleSpeech,
     showToast,
-    setCurrentView,
+    userTokens,
+    currentUser,
     setActiveTrackTokenId,
-    t,
+    setIsTrackerOpen,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'settings' | 'inbox'>('settings');
+  // Default to inbox (Notification list) per prompt spec #13
+  const [activeTab, setActiveTab] = useState<'inbox' | 'settings'>('inbox');
   const [permissionStatus, setPermissionStatus] = useState<NotificationPermission>('default');
   const [prefs, setPrefs] = useState(pushNotifications.getPreferences());
-  const [history, setHistory] = useState<NotificationLog[]>([]);
+  const [localHistory, setLocalHistory] = useState<NotificationLog[]>([]);
+  const [serverNotifs, setServerNotifs] = useState<ChamberNotification[]>([]);
   const [isTesting, setIsTesting] = useState(false);
+
+  const fetchServerNotifications = async () => {
+    try {
+      const res = await api.getPatientNotifications(currentUser?.id, currentUser?.phone);
+      if (res.success) {
+        setServerNotifs(res.notifications || []);
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
       setPermissionStatus(pushNotifications.getPermissionStatus());
       setPrefs(pushNotifications.getPreferences());
-      setHistory(pushNotifications.getNotificationHistory());
+      setLocalHistory(pushNotifications.getNotificationHistory());
+      fetchServerNotifications();
     }
-  }, [isOpen]);
+  }, [isOpen, currentUser]);
 
   if (!isOpen) return null;
 
@@ -73,7 +92,7 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
     setIsTesting(true);
     pushNotifications.triggerTestNotification();
     setTimeout(() => {
-      setHistory(pushNotifications.getNotificationHistory());
+      setLocalHistory(pushNotifications.getNotificationHistory());
       setIsTesting(false);
       showToast('Test Alert Sent', 'Check your screen and listen for the audio chime.', 'success');
     }, 400);
@@ -81,14 +100,147 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
 
   const handleClearHistory = () => {
     pushNotifications.clearHistory();
-    setHistory([]);
+    setLocalHistory([]);
     showToast('History Cleared', 'Notification history has been cleared.', 'info');
   };
 
-  const handleMarkAllRead = () => {
-    pushNotifications.markAllAsRead();
-    setHistory(pushNotifications.getNotificationHistory());
+  const handleMarkOneRead = async (id: string, isServer: boolean) => {
+    if (isServer) {
+      try {
+        await api.markPatientNotificationRead(id);
+        setServerNotifs((prev) =>
+          prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+        );
+      } catch {
+        // ignore
+      }
+    } else {
+      pushNotifications.markAsRead(id);
+      setLocalHistory(pushNotifications.getNotificationHistory());
+    }
   };
+
+  const handleMarkAllRead = async () => {
+    pushNotifications.markAllAsRead();
+    setLocalHistory(pushNotifications.getNotificationHistory());
+
+    try {
+      await api.markAllPatientNotificationsRead(currentUser?.id, currentUser?.phone);
+      setServerNotifs((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleTrackToken = (tokenId?: string) => {
+    if (!tokenId) return;
+    setActiveTrackTokenId(tokenId);
+    setIsTrackerOpen(true);
+    onClose();
+  };
+
+  const getRelativeTime = (dateStr: string) => {
+    try {
+      const diff = Date.now() - new Date(dateStr).getTime();
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return 'Just now';
+      if (mins === 1) return '1 min ago';
+      if (mins < 60) return `${mins} min ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs === 1) return '1 hr ago';
+      if (hrs < 24) return `${hrs} hrs ago`;
+      return new Date(dateStr).toLocaleDateString();
+    } catch {
+      return 'Recent';
+    }
+  };
+
+  // Build Unified Display List
+  interface UnifiedItem {
+    id: string;
+    isServer: boolean;
+    type: 'token_confirmed' | 'approaching' | 'called' | 'delayed' | 'general';
+    title: string;
+    message: string;
+    doctorName?: string;
+    tokenNumber?: string;
+    tokenId?: string;
+    timestamp: string;
+    isRead: boolean;
+    tokensAhead?: number;
+  }
+
+  const items: UnifiedItem[] = [];
+
+  // 1. Add server-side notifications
+  serverNotifs.forEach((sn) => {
+    let type: UnifiedItem['type'] = 'general';
+    const ev = sn.eventType as string;
+    if (ev === 'TOKEN_BOOKED') type = 'token_confirmed';
+    else if (ev === 'TOKEN_APPROACHING') type = 'approaching';
+    else if (ev === 'TOKEN_CALLED') type = 'called';
+    else if (ev === 'DOCTOR_DELAYED' || ev === 'QUEUE_DELAY') type = 'delayed';
+
+    items.push({
+      id: sn.id,
+      isServer: true,
+      type,
+      title: sn.title,
+      message: sn.message,
+      doctorName: sn.doctorName,
+      tokenNumber: sn.tokenNumber,
+      tokenId: sn.tokenId,
+      timestamp: sn.createdAt,
+      isRead: sn.isRead,
+      tokensAhead: (sn.metadata?.tokensAhead as number) || undefined,
+    });
+  });
+
+  // 2. Add local push notification history
+  localHistory.forEach((lh) => {
+    // avoid duplicates if already present in server items
+    if (!items.some((it) => it.tokenNumber === lh.tokenNumber && Math.abs(new Date(it.timestamp).getTime() - new Date(lh.timestamp).getTime()) < 10000)) {
+      items.push({
+        id: lh.id,
+        isServer: false,
+        type: lh.type === 'called' ? 'called' : lh.type === 'delayed' ? 'delayed' : 'approaching',
+        title: lh.type === 'called' ? '📢 Turn Called' : '🔔 Your turn is approaching',
+        message: lh.message,
+        doctorName: lh.doctorName,
+        tokenNumber: lh.tokenNumber,
+        tokenId: lh.tokenId,
+        timestamp: lh.timestamp,
+        isRead: lh.read,
+        tokensAhead: lh.tokensAhead,
+      });
+    }
+  });
+
+  // 3. Synthesize entries for confirmed active tokens if history is currently sparse
+  userTokens.forEach((tok) => {
+    if (['confirmed', 'waiting', 'next-in-line'].includes(tok.status)) {
+      const alreadyHas = items.some((it) => it.tokenId === tok.id && it.type === 'token_confirmed');
+      if (!alreadyHas) {
+        items.push({
+          id: `synth_conf_${tok.id}`,
+          isServer: false,
+          type: 'token_confirmed',
+          title: `🎟️ Token ${tok.tokenNumber} Confirmed`,
+          message: `Token ${tok.tokenNumber} confirmed for ${tok.patientName}. Advance ₹20 platform fee verified.`,
+          doctorName: tok.doctorName,
+          tokenNumber: tok.tokenNumber,
+          tokenId: tok.id,
+          timestamp: tok.createdAt,
+          isRead: true,
+        });
+      }
+    }
+  });
+
+  // Sort newest first
+  items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+  const unreadCount = items.filter((it) => !it.isRead).length;
 
   const thresholdOptions = [
     { value: 5, label: '5 Tokens Away', desc: '~45-50 mins before', tag: 'Early Advance' },
@@ -99,134 +251,250 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm" id="notification-modal-overlay">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
+        id="notification-modal-overlay"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.96, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+          exit={{ opacity: 0, scale: 0.96, y: 15 }}
+          className="w-[calc(100vw-24px)] max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[85vh] flex flex-col mx-auto"
           id="notification-modal-card"
         >
           {/* Header */}
-          <div className="p-5 sm:p-6 bg-slate-900 text-white flex items-center justify-between relative">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-bold">
+          <div className="p-4 sm:p-5 bg-slate-900 text-white flex items-center justify-between relative shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold shadow-md shadow-amber-400/20">
                 <BellRing className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 block">
-                  TokenNow Smart Alert System
+                <h3 className="text-base sm:text-lg font-black leading-tight">Notifications</h3>
+                <span className="text-[10px] font-bold text-amber-400">
+                  {unreadCount > 0 ? `${unreadCount} unread alert${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
                 </span>
-                <h3 className="text-lg sm:text-xl font-black">Turn Proximity & Push Alerts</h3>
               </div>
             </div>
 
-            <button
-              onClick={onClose}
-              className="p-2 text-white/70 hover:text-white rounded-full bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
-              id="btn-close-notification-modal"
-              aria-label="Close modal"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                id="btn-close-notification-modal"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex border-b border-slate-200 bg-slate-50 px-4 pt-2">
-            <button
-              onClick={() => setActiveTab('settings')}
-              className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'settings'
-                  ? 'border-blue-600 text-blue-700 font-black'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Bell className="w-4 h-4" />
-              <span>Notification Settings</span>
-            </button>
-
+          <div className="flex border-b border-slate-200 bg-slate-50 px-3 pt-2 shrink-0">
             <button
               onClick={() => setActiveTab('inbox')}
-              className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer ${
                 activeTab === 'inbox'
                   ? 'border-blue-600 text-blue-700 font-black'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <MessageSquare className="w-4 h-4" />
-              <span>Alert Inbox ({history.filter((h) => !h.read).length})</span>
+              <Bell className="w-3.5 h-3.5" />
+              <span>Inbox</span>
+              {unreadCount > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 bg-amber-400 text-slate-950 text-[10px] font-black rounded-full">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('settings')}
+              className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'border-blue-600 text-blue-700 font-black'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Chimes & Alerts</span>
             </button>
           </div>
 
-          <div className="p-6 overflow-y-auto space-y-6 flex-1">
-            {activeTab === 'settings' ? (
-              <>
-                {/* Browser Push Permission Card */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/80 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                        <Smartphone className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900">Browser Push Notifications</h4>
-                        <p className="text-xs text-slate-600">
-                          Receive background alerts even when switching tabs or locking your phone.
-                        </p>
-                      </div>
-                    </div>
-
-                    <span
-                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md shrink-0 ${
-                        permissionStatus === 'granted'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : permissionStatus === 'denied'
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {permissionStatus === 'granted'
-                        ? 'Granted'
-                        : permissionStatus === 'denied'
-                        ? 'Blocked'
-                        : 'Action Needed'}
-                    </span>
+          {/* Body Content */}
+          <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+            {activeTab === 'inbox' ? (
+              <div className="space-y-3">
+                {/* Actions Row */}
+                <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Recent OPD Dispatches
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={handleMarkAllRead}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer flex items-center gap-1"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Mark all read</span>
+                      </button>
+                    )}
+                    {items.length > 0 && (
+                      <button
+                        onClick={handleClearHistory}
+                        className="text-xs font-bold text-slate-400 hover:text-rose-600 cursor-pointer flex items-center gap-1"
+                        title="Clear history"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-
-                  {permissionStatus !== 'granted' ? (
-                    <button
-                      onClick={handleRequestPermission}
-                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl transition-all shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 cursor-pointer"
-                      id="btn-enable-browser-push"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Allow Push Notifications on this Device</span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2 text-xs text-emerald-700 font-semibold bg-emerald-50 p-2 rounded-xl border border-emerald-200">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Push notifications are active. You will be alerted when your turn nears!</span>
-                    </div>
-                  )}
                 </div>
 
-                {/* Proximity Threshold Selector */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-blue-600" />
-                      <span>When to Alert You (Turn Proximity)</span>
-                    </label>
-                    <span className="text-xs font-bold text-blue-600 font-mono">
-                      Current: {prefs.alertThresholdTokens} Tokens Away
-                    </span>
+                {/* Notifications List */}
+                {items.length === 0 ? (
+                  <div className="py-12 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-slate-400 space-y-2">
+                    <Bell className="w-8 h-8 mx-auto text-slate-300" />
+                    <p className="text-xs font-bold text-slate-700">No notifications yet</p>
+                    <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                      When your OPD token approaches its turn (3 tokens away), alerts will appear right here.
+                    </p>
                   </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {items.map((item) => {
+                      const isApproaching = item.type === 'approaching';
+                      const isCalled = item.type === 'called';
+                      const isConfirmed = item.type === 'token_confirmed';
+                      const isDelayed = item.type === 'delayed';
 
-                  <p className="text-xs text-slate-500">
-                    Choose how early you want to be alerted before your token is called by the doctor:
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            if (!item.isRead) handleMarkOneRead(item.id, item.isServer);
+                          }}
+                          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                            item.isRead
+                              ? 'bg-white border-slate-200 hover:border-slate-300'
+                              : isApproaching || isCalled
+                              ? 'bg-amber-50/70 border-amber-300 shadow-xs'
+                              : 'bg-blue-50/50 border-blue-200 shadow-xs'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-base">
+                                {isConfirmed
+                                  ? '🎟️'
+                                  : isCalled
+                                  ? '📢'
+                                  : isApproaching
+                                  ? '🔔'
+                                  : isDelayed
+                                  ? '🕒'
+                                  : '💬'}
+                              </span>
+                              <div>
+                                <h4 className="text-xs font-black text-slate-900 leading-tight">
+                                  {item.title}
+                                </h4>
+                                {item.doctorName && (
+                                  <span className="text-[11px] font-bold text-slate-500 block">
+                                    {item.doctorName}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0">
+                              {getRelativeTime(item.timestamp)}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                            {item.message}
+                          </p>
+
+                          {/* Footer Action Buttons */}
+                          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                            {item.tokenNumber && (
+                              <span className="px-2 py-0.5 bg-slate-900 text-amber-400 font-mono font-black text-[11px] rounded-md">
+                                Token #{item.tokenNumber}
+                              </span>
+                            )}
+
+                            <div className="flex items-center gap-2 ml-auto">
+                              {item.tokenId && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleTrackToken(item.tokenId);
+                                  }}
+                                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-xs"
+                                >
+                                  <Radio className="w-3 h-3 animate-pulse" />
+                                  <span>Track Live</span>
+                                </button>
+                              )}
+
+                              {!item.isRead && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMarkOneRead(item.id, item.isServer);
+                                  }}
+                                  className="text-[11px] text-slate-400 hover:text-slate-700 font-bold flex items-center gap-0.5 cursor-pointer"
+                                  title="Mark read"
+                                >
+                                  <Check className="w-3.5 h-3.5 text-blue-600" />
+                                  <span>Mark read</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Settings Tab */
+              <div className="space-y-4">
+                {/* System Web Push Permission Card */}
+                <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-blue-600 shrink-0" />
+                      <h4 className="text-xs font-black text-blue-900">Background Push Alerts</h4>
+                    </div>
+                    {permissionStatus === 'granted' ? (
+                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-full flex items-center gap-1">
+                        <Check className="w-3 h-3 text-emerald-600" /> Active
+                      </span>
+                    ) : (
+                      <button
+                        onClick={handleRequestPermission}
+                        className="px-2.5 py-1 bg-blue-600 text-white text-[11px] font-bold rounded-lg cursor-pointer hover:bg-blue-700 transition-colors"
+                      >
+                        Enable
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-blue-800 leading-relaxed">
+                    Receive lock screen vibration & popups on Android/iOS when you are 3 tokens away.
                   </p>
+                </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                {/* Threshold Selection */}
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
+                    Alert Advance Distance
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
                     {thresholdOptions.map((opt) => {
                       const isSelected = prefs.alertThresholdTokens === opt.value;
                       return (
@@ -235,13 +503,13 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
                           onClick={() => handleUpdateThreshold(opt.value)}
                           className={`p-3 rounded-2xl border text-left transition-all cursor-pointer relative overflow-hidden ${
                             isSelected
-                              ? 'bg-blue-50/90 border-blue-500 shadow-sm ring-2 ring-blue-500/20'
-                              : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                              ? 'bg-blue-50/80 border-blue-600 ring-2 ring-blue-500/20'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
                           }`}
                         >
                           {opt.tag === 'Recommended' && (
-                            <span className="absolute top-0 right-0 bg-amber-500 text-slate-950 font-black text-[9px] uppercase px-2 py-0.5 rounded-bl-lg">
-                              Recommended
+                            <span className="absolute top-0 right-0 bg-amber-400 text-slate-950 font-black text-[8px] uppercase px-1.5 py-0.5 rounded-bl-lg">
+                              Best
                             </span>
                           )}
                           <div className="flex items-center justify-between">
@@ -250,7 +518,7 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
                             </span>
                             {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</p>
+                          <p className="text-[10px] text-slate-500 mt-0.5">{opt.desc}</p>
                         </button>
                       );
                     })}
@@ -258,49 +526,47 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
                 </div>
 
                 {/* Audio & Chime Controls */}
-                <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="space-y-2.5 pt-2 border-t border-slate-100">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
                     Audio & Voice Announcements
                   </h4>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                      <div className="flex items-center gap-2.5">
-                        <Volume2 className="w-4 h-4 text-emerald-600" />
-                        <div>
-                          <span className="text-xs font-bold text-slate-900 block">Hospital OPD Chimes</span>
-                          <span className="text-[11px] text-slate-500">Play bell chime on approaching turns</span>
-                        </div>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                    <div className="flex items-center gap-2.5">
+                      <Volume2 className="w-4 h-4 text-emerald-600" />
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block">Hospital OPD Chimes</span>
+                        <span className="text-[10px] text-slate-500">Play bell chime on approaching turns</span>
                       </div>
-                      <button
-                        onClick={toggleSound}
-                        className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors ${
-                          isSoundEnabled ? 'bg-emerald-600 justify-end' : 'bg-slate-300 justify-start'
-                        }`}
-                        id="toggle-audio-chime"
-                      >
-                        <div className="w-4 h-4 bg-white rounded-full shadow-md" />
-                      </button>
                     </div>
+                    <button
+                      onClick={toggleSound}
+                      className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors ${
+                        isSoundEnabled ? 'bg-emerald-600 justify-end' : 'bg-slate-300 justify-start'
+                      }`}
+                      id="toggle-audio-chime"
+                    >
+                      <div className="w-4 h-4 bg-white rounded-full shadow-md" />
+                    </button>
+                  </div>
 
-                    <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                      <div className="flex items-center gap-2.5">
-                        <Sparkles className="w-4 h-4 text-blue-600" />
-                        <div>
-                          <span className="text-xs font-bold text-slate-900 block">Voice Token Speech</span>
-                          <span className="text-[11px] text-slate-500">Speaks token number and doctor name</span>
-                        </div>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                    <div className="flex items-center gap-2.5">
+                      <Sparkles className="w-4 h-4 text-blue-600" />
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block">Voice Token Speech</span>
+                        <span className="text-[10px] text-slate-500">Announces token and doctor name</span>
                       </div>
-                      <button
-                        onClick={toggleSpeech}
-                        className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors ${
-                          isSpeechEnabled ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'
-                        }`}
-                        id="toggle-speech-voice"
-                      >
-                        <div className="w-4 h-4 bg-white rounded-full shadow-md" />
-                      </button>
                     </div>
+                    <button
+                      onClick={toggleSpeech}
+                      className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors ${
+                        isSpeechEnabled ? 'bg-blue-600 justify-end' : 'bg-slate-300 justify-start'
+                      }`}
+                      id="toggle-speech-voice"
+                    >
+                      <div className="w-4 h-4 bg-white rounded-full shadow-md" />
+                    </button>
                   </div>
                 </div>
 
@@ -309,81 +575,19 @@ export const NotificationSettingsModal: React.FC<Props> = ({ isOpen, onClose }) 
                   <button
                     onClick={handleSendTest}
                     disabled={isTesting}
-                    className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs sm:text-sm font-bold rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer border border-slate-800 shadow-md"
+                    className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer border border-slate-800 shadow-md"
                     id="btn-test-proximity-alert"
                   >
-                    <Send className={`w-4 h-4 ${isTesting ? 'animate-spin' : ''}`} />
+                    <Send className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} />
                     <span>Send Test 3-Token Approaching Alert Now</span>
                   </button>
                 </div>
-              </>
-            ) : (
-              /* Notification History / Inbox */
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Recent Alerts & Turn Dispatches
-                  </h4>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleMarkAllRead}
-                      className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      Mark all read
-                    </button>
-                    <span>•</span>
-                    <button
-                      onClick={handleClearHistory}
-                      className="text-xs font-bold text-rose-600 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
-                {history.length === 0 ? (
-                  <div className="py-12 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-slate-400 space-y-2">
-                    <Bell className="w-8 h-8 mx-auto text-slate-300" />
-                    <p className="text-xs font-bold text-slate-600">No notifications yet</p>
-                    <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                      When your OPD token approaches its turn (3 tokens away), alerts will appear right here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {history.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`p-3.5 rounded-2xl border transition-all ${
-                          item.read
-                            ? 'bg-white border-slate-200 opacity-80'
-                            : 'bg-amber-50/60 border-amber-300 shadow-sm'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 bg-slate-900 text-amber-400 font-mono font-black text-xs rounded-md">
-                              {item.tokenNumber}
-                            </span>
-                            <span className="text-xs font-bold text-slate-900">
-                              {item.tokensAhead ? `${item.tokensAhead} Tokens Away` : 'Turn Alert'}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 mt-1.5">{item.message}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
           </div>
 
-          <div className="p-4 bg-slate-50 border-t border-slate-200 text-center">
+          {/* Bottom tip */}
+          <div className="p-3 bg-slate-50 border-t border-slate-200 text-center shrink-0">
             <p className="text-[11px] text-slate-500">
               💡 <strong>Zero Queue Waiting:</strong> Arrive when you are 3 tokens away to walk in right as your turn begins.
             </p>

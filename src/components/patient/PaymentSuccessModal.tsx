@@ -84,13 +84,22 @@ export const PaymentSuccessModal: React.FC<Props> = ({ token, doctor, chamber, o
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm" id="payment-success-overlay">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm"
+        id="payment-success-overlay"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            onClose();
+          }
+        }}
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col"
           id="digital-token-pass"
+          onClick={(e) => e.stopPropagation()}
         >
           {/* Header Banner */}
           <div className="p-6 bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-center relative">
@@ -107,23 +116,28 @@ export const PaymentSuccessModal: React.FC<Props> = ({ token, doctor, chamber, o
             </div>
 
             <span className="px-2.5 py-0.5 bg-white/20 text-white text-[11px] font-bold uppercase rounded-md backdrop-blur">
-              Booking Guaranteed
+              Booking Confirmed
             </span>
-            <h3 className="text-xl font-black mt-1">Digital OPD Token Pass</h3>
-            <p className="text-xs text-emerald-100">TokenNow • Purulia Clinic Network</p>
+            <h3 className="text-xl font-black mt-1">🎉 Token Confirmed</h3>
+            <p className="text-xs text-emerald-100">TokenNow • Digital OPD Pass</p>
           </div>
 
           <div className="p-6 overflow-y-auto space-y-5">
             {/* Token Badge Card */}
             <div className="p-5 rounded-2xl bg-slate-950 text-white text-center border border-slate-800 shadow-xl space-y-2">
-              <span className="text-xs text-slate-400 font-bold uppercase tracking-widest block">
-                Your Guaranteed Token
-              </span>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">
+                  Token
+                </span>
+                <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                  STATUS: CONFIRMED
+                </span>
+              </div>
               <div className="text-4xl sm:text-5xl font-black font-mono text-emerald-400 tracking-tight" id="token-pass-number">
                 {token.tokenNumber}
               </div>
               <div className="text-xs text-slate-300 font-medium">
-                Patient: <strong className="text-white">{token.patientName}</strong> ({token.patientAge}y, {token.patientGender})
+                Patient: <strong className="text-white">{token.patientName}</strong> {token.patientAge ? `(${token.patientAge}y, ${token.patientGender})` : ''}
               </div>
             </div>
 
@@ -229,6 +243,14 @@ export const PaymentSuccessModal: React.FC<Props> = ({ token, doctor, chamber, o
                 <Activity className="w-4 h-4" />
                 <span>Open Live Queue Tracker</span>
                 <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                onClick={onClose}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors text-center cursor-pointer"
+                id="btn-done-close-success-modal"
+              >
+                Close & View My Appointments
               </button>
             </div>
           </div>

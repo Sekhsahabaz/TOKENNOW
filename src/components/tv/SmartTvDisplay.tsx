@@ -16,6 +16,7 @@ import { useApp } from '../../context/AppContext';
 import { soundEffects } from '../../utils/soundEffects';
 import { DoctorStatusBadge } from '../common/DoctorStatusBadge';
 import type { Chamber, Doctor, Token } from '../../types/index';
+import { TokenNowLogo } from '../common/TokenNowLogo';
 
 export const SmartTvDisplay: React.FC = () => {
   const { chambers, doctors, tokens, currentUser, isSoundEnabled, toggleSound } = useApp();
@@ -68,14 +69,12 @@ export const SmartTvDisplay: React.FC = () => {
       {/* Top TV Bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-6 border-b border-slate-800">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/20">
-            <Activity className="w-7 h-7 animate-pulse" />
-          </div>
+          <TokenNowLogo variant="mark" size="lg" />
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
               <span className="text-xs uppercase font-mono tracking-widest text-emerald-400 font-bold">
-                Smart Waiting Room TV Display
+                TokenNow Smart Waiting Room TV Display
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">

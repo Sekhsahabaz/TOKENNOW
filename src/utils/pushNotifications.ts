@@ -159,6 +159,18 @@ class PushNotificationManager {
     }
   }
 
+  public markAsRead(id: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const history = this.getNotificationHistory().map((n) =>
+        n.id === id ? { ...n, read: true } : n
+      );
+      localStorage.setItem(LOG_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore
+    }
+  }
+
   public markAllAsRead(): void {
     if (typeof window === 'undefined') return;
     try {

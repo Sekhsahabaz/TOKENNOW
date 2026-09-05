@@ -13,12 +13,99 @@ import type {
   ChamberEarning,
   PaymentRefund,
   ReconciliationAnomaly,
-  FinancialAnalyticsSummary
+  FinancialAnalyticsSummary,
+  TokenBookingStatusInfo,
+  ChamberBookingSettings,
+  ChamberNotification,
+  ChamberNotificationSettings,
+  PublicChamberData,
+  ChamberQrAnalytics
 } from '../types/index';
 
 const API_BASE = '/api';
 
+export function getAuthHeaders(customToken?: string): Record<string, string> {
+  let token = (customToken && customToken.trim()) ||
+              localStorage.getItem('tokennow_admin_token') || 
+              localStorage.getItem('tokennow_chamber_token') || 
+              localStorage.getItem('tokennow_user_token') || 
+              localStorage.getItem('tokennow_auth_token') ||
+              localStorage.getItem('tokennow_token') ||
+              localStorage.getItem('token');
+
+  const headers: Record<string, string> = {};
+
+  try {
+    const savedUser = localStorage.getItem('tokennow_user');
+    if (savedUser) {
+      const parsed = JSON.parse(savedUser);
+      if (parsed?.id) headers['X-User-Id'] = parsed.id;
+      if (parsed?.linkedChamberId) headers['X-Linked-Chamber-Id'] = parsed.linkedChamberId;
+      if (!token && (parsed?.token || parsed?.access_token || parsed?.sessionToken)) {
+        token = parsed.token || parsed.access_token || parsed.sessionToken;
+      }
+    }
+  } catch {}
+
+  // Fallback: check for Supabase auth session token in localStorage
+  if (!token && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.access_token) {
+              token = parsed.access_token;
+              break;
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  return headers;
+}
+
 export const api = {
+  // Authentication & Session Login
+  async adminLogin(credentials: { email?: string; password?: string }): Promise<{ success: boolean; token: string; user: PlatformUser; role: string }> {
+    const res = await fetch(`${API_BASE}/auth/admin-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Invalid admin authentication credentials');
+    return json;
+  },
+
+  async login(credentials: { email?: string; phone?: string; password?: string; role?: string }): Promise<{ success: boolean; token: string; user: PlatformUser; role: string }> {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Authentication failed');
+    return json;
+  },
+
+  async register(data: { name?: string; email?: string; phone?: string; password?: string; role?: string }): Promise<{ success: boolean; token: string; user: PlatformUser; role: string }> {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Registration failed');
+    return json;
+  },
+
   // Doctor Sessions & Booking Windows
   async getSessions(params?: {
     chamberId?: string;
@@ -48,9 +135,10 @@ export const api = {
   },
 
   async createSession(data: Partial<DoctorSession>): Promise<DoctorSession> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/sessions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -59,9 +147,10 @@ export const api = {
   },
 
   async generateUpcomingSessions(days = 7): Promise<{ success: boolean; count: number; message: string }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/sessions/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ days }),
     });
     const json = await res.json();
@@ -78,9 +167,10 @@ export const api = {
       delayNotice?: string;
     }
   ): Promise<{ success: boolean; session: DoctorSession }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/sessions/${id}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -90,11 +180,12 @@ export const api = {
 
   async toggleSessionBooking(
     id: string,
-    override: 'OPEN' | 'CLOSED' | 'PAUSED' | null
+    override: 'OPEN' | 'CLOSED' | 'PAUSED' | 'MANUAL_ON' | 'MANUAL_OFF' | null
   ): Promise<{ success: boolean; session: DoctorSession }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/sessions/${id}/toggle-booking`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ override }),
     });
     const json = await res.json();
@@ -102,10 +193,130 @@ export const api = {
     return json;
   },
 
+  // Token Booking Control & Authoritative Status
+  async getSessionTokenBookingStatus(sessionId: string): Promise<{
+    success: boolean;
+    session: DoctorSession;
+    tokenStatus: TokenBookingStatusInfo;
+    doctor: any;
+    chamber: any;
+  }> {
+    const res = await fetch(`${API_BASE}/sessions/${sessionId}/token-status`);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to get session token status');
+    return json;
+  },
+
+  async updateSessionTokenSettings(
+    sessionId: string,
+    data: {
+      chamberId?: string;
+      bookingMode?: 'AUTOMATIC' | 'MANUAL';
+      advanceBookingMinutes?: number;
+      autoCloseMinutesBefore?: number;
+      onlineTokenLimit?: number;
+      offlineTokenLimit?: number;
+      maxTokens?: number;
+      allowWalkins?: boolean;
+      allowOnlineBooking?: boolean;
+      saveAsChamberDefault?: boolean;
+    }
+  ): Promise<{
+    success: boolean;
+    session: DoctorSession;
+    tokenStatus: TokenBookingStatusInfo;
+    message: string;
+  }> {
+    const authHeaders = getAuthHeaders();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
+
+    const res = await fetch(`${API_BASE}/chamber/sessions/${sessionId}/token-settings`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to update token settings');
+    return json;
+  },
+
+  async overrideSessionTokenBooking(
+    sessionId: string,
+    data: {
+      chamberId?: string;
+      override: 'MANUAL_ON' | 'MANUAL_OFF' | 'AUTO';
+      reason?: string;
+      actor?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    session: DoctorSession;
+    tokenStatus: TokenBookingStatusInfo;
+    message: string;
+  }> {
+    const authHeaders = getAuthHeaders();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
+
+    const res = await fetch(`${API_BASE}/chamber/sessions/${sessionId}/token-booking/override`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to override session token booking');
+    return json;
+  },
+
+  async getChamberTokenBookingSettings(chamberId?: string): Promise<{
+    success: boolean;
+    chamberId: string;
+    chamberName: string;
+    bookingSettings: ChamberBookingSettings;
+    tokenSettings: any;
+  }> {
+    const authHeaders = getAuthHeaders();
+    const headers: Record<string, string> = { ...authHeaders };
+
+    const query = chamberId ? `?chamberId=${chamberId}` : '';
+    const res = await fetch(`${API_BASE}/chamber/settings/token-booking${query}`, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to fetch chamber booking settings');
+    return json;
+  },
+
+  async updateChamberTokenBookingSettings(data: {
+    chamberId?: string;
+    defaultMode?: 'AUTOMATIC' | 'MANUAL';
+    advanceBookingMinutes?: number;
+    autoCloseMinutesBefore?: number;
+    allowWalkins?: boolean;
+    allowOnlineBooking?: boolean;
+    tokenSettings?: any;
+  }): Promise<{
+    success: boolean;
+    chamberId: string;
+    bookingSettings: ChamberBookingSettings;
+    tokenSettings: any;
+    message: string;
+  }> {
+    const authHeaders = getAuthHeaders();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
+
+    const res = await fetch(`${API_BASE}/chamber/settings/token-booking`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to update chamber booking settings');
+    return json;
+  },
+
   async callNextSessionToken(sessionId: string, actor?: string): Promise<{ success: boolean; servedToken: Token | null; nextUpcomingToken: Token | null; session: DoctorSession }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/sessions/${sessionId}/call-next`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ actor }),
     });
     const json = await res.json();
@@ -125,8 +336,7 @@ export const api = {
 
   // Chambers
   async getChambers(adminToken?: string): Promise<Chamber[]> {
-    const headers: Record<string, string> = {};
-    if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+    const headers = getAuthHeaders(adminToken);
     const res = await fetch(`${API_BASE}/chambers`, { headers });
     if (!res.ok) throw new Error('Failed to fetch chambers');
     return res.json();
@@ -138,10 +348,104 @@ export const api = {
     return res.json();
   },
 
-  async getChamberBySlug(slug: string): Promise<Chamber & { doctors: Doctor[] }> {
-    const res = await fetch(`${API_BASE}/chambers/slug/${slug}`);
-    if (!res.ok) throw new Error('Chamber not found');
-    return res.json();
+  async getChamberBySlug(slug: string): Promise<PublicChamberData> {
+    const res = await fetch(`${API_BASE}/chambers/slug/${encodeURIComponent(slug)}`);
+    const json = await res.json();
+    if (!res.ok) {
+      const err = new Error(json.error || json.message || 'Chamber not found');
+      (err as any).status = res.status;
+      (err as any).unavailable = json.unavailable;
+      (err as any).notFound = json.notFound;
+      (err as any).chamberName = json.chamberName;
+      throw err;
+    }
+    return json;
+  },
+
+  async getPublicChamber(slug: string): Promise<PublicChamberData> {
+    const res = await fetch(`${API_BASE}/chambers/public/${encodeURIComponent(slug)}`);
+    const json = await res.json();
+    if (!res.ok) {
+      const err = new Error(json.error || json.message || 'Chamber not found');
+      (err as any).status = res.status;
+      (err as any).unavailable = json.unavailable;
+      (err as any).notFound = json.notFound;
+      (err as any).chamberName = json.chamberName;
+      throw err;
+    }
+    return json;
+  },
+
+  async recordChamberVisit(slug: string, data: { source?: 'qr' | 'web'; action?: 'visit' | 'book_click' }): Promise<{ success: boolean; analytics?: ChamberQrAnalytics }> {
+    try {
+      const res = await fetch(`${API_BASE}/chambers/${encodeURIComponent(slug)}/record-visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      return await res.json();
+    } catch {
+      return { success: false };
+    }
+  },
+
+  async getAdminChamberQr(chamberId: string): Promise<{
+    success: boolean;
+    chamberId: string;
+    chamberName: string;
+    slug: string;
+    publicUrl: string;
+    qrCodeDataUrl: string;
+  }> {
+    const res = await fetch(`${API_BASE}/admin/chambers/${chamberId}/qr`, {
+      method: 'GET',
+      headers: { ...getAuthHeaders() },
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to fetch chamber QR code');
+    return json;
+  },
+
+  async downloadAdminChamberQr(chamberId: string, slug: string, format: 'png' | 'svg' = 'png'): Promise<void> {
+    const res = await fetch(`${API_BASE}/admin/chambers/${chamberId}/qr/download?format=${format}`, {
+      method: 'GET',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.error || 'Failed to download QR code');
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TokenNow-${slug || 'chamber'}-QR.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  },
+
+  async logAdminChamberQrPrint(chamberId: string): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE}/admin/chambers/${chamberId}/qr/log-print`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    });
+    return await res.json().catch(() => ({ success: false }));
+  },
+
+  async adminRegenerateChamberQr(chamberId: string): Promise<{ success: boolean; qrPublicUrl: string; qrCodeDataUrl: string }> {
+    const res = await fetch(`${API_BASE}/admin/chambers/${chamberId}/regenerate-qr`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to regenerate QR code');
+    return json;
+  },
+
+  async regenerateChamberQr(chamberId: string): Promise<{ success: boolean; qrPublicUrl: string; qrCodeDataUrl: string }> {
+    return this.adminRegenerateChamberQr(chamberId);
   },
 
   async registerChamber(data: {
@@ -162,13 +466,28 @@ export const api = {
     ownerName: string;
     contactPhone: string;
     email?: string;
+    loginId?: string;
+    password?: string;
     openingHours?: string;
     facilities?: string[];
     licenceNumber?: string;
     ownerUserId?: string;
     tokenSettings?: any;
     bookingSettings?: any;
-  }): Promise<{ chamber: Chamber; user: PlatformUser }> {
+  }): Promise<{
+    chamber: Chamber;
+    user: PlatformUser;
+    credentials: {
+      loginId: string;
+      password: string;
+      phone: string;
+      email?: string;
+      chamberId: string;
+      chamberName: string;
+      slug: string;
+    };
+    token?: string;
+  }> {
     const res = await fetch(`${API_BASE}/chambers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -180,9 +499,10 @@ export const api = {
   },
 
   async updateChamber(id: string, data: Partial<Chamber>): Promise<Chamber> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -191,9 +511,10 @@ export const api = {
   },
 
   async deactivateChamber(id: string): Promise<{ success: boolean; chamber: Chamber }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${id}/deactivate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to deactivate chamber');
@@ -201,9 +522,10 @@ export const api = {
   },
 
   async toggleChamberBooking(id: string, status: 'OPEN' | 'CLOSED' | 'PAUSED'): Promise<{ success: boolean; chamber: Chamber }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${id}/booking-toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ status }),
     });
     const json = await res.json();
@@ -212,22 +534,29 @@ export const api = {
   },
 
   async getChamberQueue(chamberId: string): Promise<{ chamber: Chamber; doctors: Doctor[]; tokens: Token[]; staff?: any[] }> {
-    const res = await fetch(`${API_BASE}/chambers/${chamberId}/queue`);
+    const authHeaders = getAuthHeaders();
+    const res = await fetch(`${API_BASE}/chambers/${chamberId}/queue`, {
+      headers: authHeaders,
+    });
     if (!res.ok) throw new Error('Failed to fetch chamber queue');
     return res.json();
   },
 
   // Staff Management
   async getChamberStaff(chamberId: string): Promise<any[]> {
-    const res = await fetch(`${API_BASE}/chambers/${chamberId}/staff`);
+    const authHeaders = getAuthHeaders();
+    const res = await fetch(`${API_BASE}/chambers/${chamberId}/staff`, {
+      headers: authHeaders,
+    });
     if (!res.ok) throw new Error('Failed to fetch chamber staff');
     return res.json();
   },
 
   async addChamberStaff(chamberId: string, data: { name: string; phone: string; email?: string; role?: string }): Promise<any> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/staff`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -236,9 +565,10 @@ export const api = {
   },
 
   async updateChamberStaff(chamberId: string, staffId: string, data: { status: string; role?: string }): Promise<any> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/staff/${staffId}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -247,8 +577,10 @@ export const api = {
   },
 
   async removeChamberStaff(chamberId: string, staffId: string): Promise<{ success: boolean }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/staff/${staffId}`, {
       method: 'DELETE',
+      headers: authHeaders,
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to remove staff');
@@ -257,8 +589,10 @@ export const api = {
 
   // Doctor Management & Schedules
   async removeDoctorFromChamber(chamberId: string, doctorId: string): Promise<{ success: boolean; doctor: Doctor }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/doctors/${doctorId}`, {
       method: 'DELETE',
+      headers: authHeaders,
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to remove doctor from chamber');
@@ -266,20 +600,43 @@ export const api = {
   },
 
   async getDoctorSchedules(chamberId: string, doctorId: string): Promise<any[]> {
-    const res = await fetch(`${API_BASE}/chambers/${chamberId}/doctors/${doctorId}/schedules`);
+    const authHeaders = getAuthHeaders();
+    const res = await fetch(`${API_BASE}/chambers/${chamberId}/doctors/${doctorId}/schedules`, {
+      headers: authHeaders,
+    });
     if (!res.ok) throw new Error('Failed to fetch doctor schedules');
     return res.json();
   },
 
   async saveDoctorSchedules(chamberId: string, doctorId: string, schedules: any[]): Promise<{ success: boolean; schedules: any[] }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/doctors/${doctorId}/schedules`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ schedules }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to save schedules');
     return json;
+  },
+
+  // Chamber-Specific Doctors Isolation
+  async getChamberDoctors(chamberId?: string): Promise<Doctor[]> {
+    const authHeaders = getAuthHeaders();
+    const url = chamberId
+      ? `${API_BASE}/chambers/${chamberId}/doctors`
+      : `${API_BASE}/chamber/doctors`;
+
+    const res = await fetch(url, { headers: authHeaders });
+    if (!res.ok) {
+      if (chamberId) {
+        // Fallback to /api/doctors?chamberId=...
+        const fallbackRes = await fetch(`${API_BASE}/doctors?chamberId=${chamberId}`);
+        if (fallbackRes.ok) return fallbackRes.json();
+      }
+      throw new Error('Failed to fetch chamber doctors');
+    }
+    return res.json();
   },
 
   // Doctors
@@ -300,9 +657,15 @@ export const api = {
   },
 
   async addDoctor(chamberId: string, data: Partial<Doctor>): Promise<Doctor> {
+    const authHeaders = getAuthHeaders();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    };
+
     const res = await fetch(`${API_BASE}/chambers/${chamberId}/doctors`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -311,9 +674,10 @@ export const api = {
   },
 
   async updateDoctor(id: string, data: Partial<Doctor>): Promise<Doctor> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/doctors/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -336,10 +700,11 @@ export const api = {
         },
     delayMinutes?: number
   ): Promise<{ doctor: Doctor; message?: string }> {
+    const authHeaders = getAuthHeaders();
     const payload = typeof params === 'string' ? { shiftStatus: params, delayMinutes } : params;
     const res = await fetch(`${API_BASE}/doctors/${doctorId}/shift-status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(payload),
     });
     const json = await res.json();
@@ -389,7 +754,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/payments/config`);
     if (!res.ok) {
       return {
-        keyId: 'rzp_test_tokennow_purulia',
+        keyId: 'cashfree_test_key',
         isTestMode: true,
         currency: 'INR',
         platformFeeInr: 20,
@@ -413,6 +778,50 @@ export const api = {
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to create payment order');
+    return json;
+  },
+
+  async createCashfreeOrder(tokenId: string): Promise<{
+    success: boolean;
+    paymentOrder: PaymentOrder;
+    paymentSessionId: string;
+    paymentLink: string;
+    cfOrderId: string;
+    orderId: string;
+    isTestMode: boolean;
+    appId: string;
+    env: string;
+  }> {
+    const res = await fetch(`${API_BASE}/payments/cashfree/create-order`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokenId }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to create Cashfree order');
+    return json;
+  },
+
+  async verifyCashfreePayment(data: {
+    tokenId: string;
+    orderId: string;
+  }): Promise<{
+    success: boolean;
+    token: Token;
+    paymentOrder: PaymentOrder;
+    transaction?: PlatformTransaction;
+    doctor: Doctor;
+    chamber: Chamber;
+    session?: DoctorSession;
+    message?: string;
+  }> {
+    const res = await fetch(`${API_BASE}/payments/cashfree/verify`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to verify Cashfree payment');
     return json;
   },
 
@@ -481,7 +890,8 @@ export const api = {
     earnings: ChamberEarning[];
     settlementStatus: string;
   }> {
-    const res = await fetch(`${API_BASE}/chambers/${chamberId}/financials`);
+    const authHeaders = getAuthHeaders();
+    const res = await fetch(`${API_BASE}/chambers/${chamberId}/financials`, { headers: authHeaders });
     if (!res.ok) throw new Error('Failed to fetch chamber financials');
     return res.json();
   },
@@ -493,8 +903,7 @@ export const api = {
     recentRefunds: PaymentRefund[];
     anomalies: ReconciliationAnomaly[];
   }> {
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = getAuthHeaders(token);
     const res = await fetch(`${API_BASE}/admin/financials`, { headers });
     if (!res.ok) throw new Error('Failed to fetch admin financials');
     return res.json();
@@ -510,8 +919,8 @@ export const api = {
     refund: PaymentRefund;
     order: PaymentOrder;
   }> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const authHeaders = getAuthHeaders(token);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
     const res = await fetch(`${API_BASE}/payments/refund`, {
       method: 'POST',
       headers,
@@ -527,8 +936,7 @@ export const api = {
     openAnomalies: ReconciliationAnomaly[];
     allAnomalies: ReconciliationAnomaly[];
   }> {
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = getAuthHeaders(token);
     const res = await fetch(`${API_BASE}/payments/reconcile`, { headers });
     if (!res.ok) throw new Error('Failed to fetch reconciliation anomalies');
     return res.json();
@@ -538,8 +946,8 @@ export const api = {
     success: boolean;
     anomaly: ReconciliationAnomaly;
   }> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const authHeaders = getAuthHeaders(token);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
     const res = await fetch(`${API_BASE}/payments/reconcile/fix`, {
       method: 'POST',
       headers,
@@ -560,10 +968,13 @@ export const api = {
     patientPhone: string;
     patientBloodGroup?: string;
     paymentMethod?: string;
-  }): Promise<{ token: Token; doctor: Doctor; chamber: Chamber; session?: DoctorSession }> {
+  }, token?: string): Promise<{ token: Token; doctor: Doctor; chamber: Chamber; session?: DoctorSession }> {
+    const authHeaders = getAuthHeaders(token);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
+
     const res = await fetch(`${API_BASE}/tokens/walk-in`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -571,7 +982,7 @@ export const api = {
     return json;
   },
 
-  async trackToken(refOrId: string): Promise<{
+  async trackToken(refOrId: string, token?: string): Promise<{
     token: Token;
     doctor: Doctor;
     chamber: Chamber;
@@ -582,10 +993,19 @@ export const api = {
     shiftStatus: string;
     delayMinutes: number;
     delayNotice?: string;
+    isAuthorizedOwner?: boolean;
   }> {
-    const res = await fetch(`${API_BASE}/tokens/track/${refOrId}`);
-    if (!res.ok) throw new Error('Token not found');
-    return res.json();
+    const authHeaders = getAuthHeaders(token);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    };
+    const res = await fetch(`${API_BASE}/tokens/track/${refOrId}`, {
+      headers,
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Token not found');
+    return json;
   },
 
   async getPatientTokens(params: { userId?: string; phone?: string }): Promise<(Token & { doctor: Doctor; chamber: Chamber })[]> {
@@ -605,9 +1025,10 @@ export const api = {
 
   // Queue Operations
   async callNext(data: { doctorId: string; chamberId?: string; actor?: string }): Promise<{ success: boolean; servedToken: Token | null; nextUpcomingToken: Token | null; doctor: Doctor }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/call-next`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(data),
     });
     const json = await res.json();
@@ -616,9 +1037,10 @@ export const api = {
   },
 
   async recallToken(doctorId: string): Promise<{ success: boolean; message: string }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/recall`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ doctorId }),
     });
     const json = await res.json();
@@ -627,9 +1049,10 @@ export const api = {
   },
 
   async skipToken(tokenId: string, reason?: string, actor?: string): Promise<{ success: boolean; message: string }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/skip`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ tokenId, reason, actor }),
     });
     const json = await res.json();
@@ -638,9 +1061,10 @@ export const api = {
   },
 
   async markNoShow(tokenId: string, reason?: string, actor?: string): Promise<{ success: boolean; message: string }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/no-show`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ tokenId, reason, actor }),
     });
     const json = await res.json();
@@ -649,9 +1073,10 @@ export const api = {
   },
 
   async restoreToken(tokenId: string, actor?: string): Promise<{ success: boolean; message: string; token: Token }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/restore`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ tokenId, actor }),
     });
     const json = await res.json();
@@ -660,9 +1085,10 @@ export const api = {
   },
 
   async serveToken(tokenId: string, actor?: string): Promise<{ success: boolean; token: Token; doctor: Doctor }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/serve-token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ tokenId, actor }),
     });
     const json = await res.json();
@@ -671,9 +1097,10 @@ export const api = {
   },
 
   async emergencyBump(tokenId: string, reason?: string, actor?: string): Promise<{ success: boolean; token: Token; message: string }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/queue/emergency-bump`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ tokenId, reason, actor }),
     });
     const json = await res.json();
@@ -682,9 +1109,10 @@ export const api = {
   },
 
   async saveDoctorNotes(tokenId: string, notes: string): Promise<{ success: boolean }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/tokens/${tokenId}/notes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ notes }),
     });
     const json = await res.json();
@@ -693,9 +1121,10 @@ export const api = {
   },
 
   async completeConsultation(tokenId: string): Promise<{ success: boolean; token: Token }> {
+    const authHeaders = getAuthHeaders();
     const res = await fetch(`${API_BASE}/tokens/${tokenId}/complete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({}),
     });
     const json = await res.json();
@@ -739,18 +1168,18 @@ export const api = {
     return json;
   },
 
-  async getAdminStats(adminToken: string): Promise<{ stats: PlatformStats; settings: { platformFee: number; allowRegistration: boolean; announcementTicker: string } }> {
+  async getAdminStats(adminToken?: string): Promise<{ stats: PlatformStats; settings: { platformFee: number; allowRegistration: boolean; announcementTicker: string } }> {
     const res = await fetch(`${API_BASE}/admin/stats`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: getAuthHeaders(adminToken),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Access Denied');
     return json;
   },
 
-  async getDetailedAnalytics(adminToken: string): Promise<import('../types/index').SuperAdminAnalytics> {
+  async getDetailedAnalytics(adminToken?: string): Promise<import('../types/index').SuperAdminAnalytics> {
     const res = await fetch(`${API_BASE}/admin/detailed-analytics`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: getAuthHeaders(adminToken),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Access Denied');
@@ -762,7 +1191,7 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
+        ...getAuthHeaders(adminToken),
       },
       body: JSON.stringify({ status, reason }),
     });
@@ -771,9 +1200,19 @@ export const api = {
     return json;
   },
 
-  async getAdminAllQueues(adminToken: string): Promise<{ chambers: Chamber[]; doctors: Doctor[]; tokens: Token[]; auditLogs: unknown[] }> {
+  async deleteChamber(adminToken: string, chamberId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/admin/chambers/${chamberId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(adminToken),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to delete chamber');
+    return json;
+  },
+
+  async getAdminAllQueues(adminToken?: string): Promise<{ chambers: Chamber[]; doctors: Doctor[]; tokens: Token[]; auditLogs: unknown[] }> {
     const res = await fetch(`${API_BASE}/admin/all-queues`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: getAuthHeaders(adminToken),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Access Denied');
@@ -785,7 +1224,7 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
+        ...getAuthHeaders(adminToken),
       },
       body: JSON.stringify(settings),
     });
@@ -867,6 +1306,150 @@ export const api = {
   async getUser(id: string): Promise<PlatformUser> {
     const res = await fetch(`${API_BASE}/users/${id}`);
     if (!res.ok) throw new Error('User not found');
+    return res.json();
+  },
+
+  // Chamber Real-Time Notifications & Sound Settings
+  async getChamberNotifications(chamberId?: string): Promise<{
+    success: boolean;
+    chamberId: string;
+    unreadCount: number;
+    settings: ChamberNotificationSettings;
+    notifications: ChamberNotification[];
+  }> {
+    const searchParams = new URLSearchParams();
+    if (chamberId) searchParams.set('chamberId', chamberId);
+    const res = await fetch(`${API_BASE}/chamber/notifications?${searchParams.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to fetch chamber notifications');
+    return res.json();
+  },
+
+  async markChamberNotificationRead(notificationId: string): Promise<{ success: boolean; notification: ChamberNotification }> {
+    const res = await fetch(`${API_BASE}/chamber/notifications/${notificationId}/read`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to mark notification as read');
+    return json;
+  },
+
+  async markAllChamberNotificationsRead(chamberId?: string): Promise<{ success: boolean; updatedCount: number }> {
+    const res = await fetch(`${API_BASE}/chamber/notifications/read-all`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ chamberId }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to mark all notifications as read');
+    return json;
+  },
+
+  async getChamberNotificationSettings(chamberId?: string): Promise<{ success: boolean; settings: ChamberNotificationSettings }> {
+    const searchParams = new URLSearchParams();
+    if (chamberId) searchParams.set('chamberId', chamberId);
+    const res = await fetch(`${API_BASE}/chamber/notification-settings?${searchParams.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to fetch notification settings');
+    return res.json();
+  },
+
+  async updateChamberNotificationSettings(
+    chamberId: string,
+    settings: Partial<ChamberNotificationSettings>
+  ): Promise<{ success: boolean; settings: ChamberNotificationSettings }> {
+    const res = await fetch(`${API_BASE}/chamber/notification-settings`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ chamberId, ...settings }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to update notification settings');
+    return json;
+  },
+
+  async testChamberNotification(chamberId?: string): Promise<{ success: boolean; notification: ChamberNotification }> {
+    const res = await fetch(`${API_BASE}/chamber/notifications/test`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ chamberId }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Failed to trigger test notification');
+    return json;
+  },
+
+  async getAdminNotifications(): Promise<{ success: boolean; notifications: ChamberNotification[]; unreadCount?: number }> {
+    const res = await fetch(`${API_BASE}/admin/notifications`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to fetch admin notifications');
+    return res.json();
+  },
+
+  async markAdminNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE}/admin/notifications/${id}/read`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to mark admin notification as read');
+    return res.json();
+  },
+
+  async markAllAdminNotificationsRead(): Promise<{ success: boolean; updatedCount: number }> {
+    const res = await fetch(`${API_BASE}/admin/notifications/read-all`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to mark all admin notifications as read');
+    return res.json();
+  },
+
+  async getPatientNotifications(userId?: string, phone?: string): Promise<{ success: boolean; notifications: ChamberNotification[]; unreadCount: number }> {
+    const params = new URLSearchParams();
+    if (userId) params.set('userId', userId);
+    if (phone) params.set('phone', phone);
+    const res = await fetch(`${API_BASE}/patient/notifications?${params.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to fetch patient notifications');
+    return res.json();
+  },
+
+  async markPatientNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE}/patient/notifications/${id}/read`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to mark notification as read');
+    return res.json();
+  },
+
+  async markAllPatientNotificationsRead(userId?: string, phone?: string): Promise<{ success: boolean; updatedCount: number }> {
+    const res = await fetch(`${API_BASE}/patient/notifications/read-all`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ userId, phone }),
+    });
+    if (!res.ok) throw new Error('Failed to mark all patient notifications as read');
     return res.json();
   },
 };

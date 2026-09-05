@@ -80,6 +80,7 @@ interface AppContextType {
   toggleSpeech: () => void;
 
   isAuthModalOpen: boolean;
+  authModalRole: PlatformUser['role'] | null;
   openAuthModal: (role?: PlatformUser['role']) => void;
   closeAuthModal: () => void;
 
@@ -92,7 +93,8 @@ interface AppContextType {
   closeChamberRegistrationModal: () => void;
 
   isWalkInModalOpen: boolean;
-  openWalkInModal: () => void;
+  walkInModalOptions: { chamberId?: string; doctorId?: string } | null;
+  openWalkInModal: (options?: { chamberId?: string; doctorId?: string }) => void;
   closeWalkInModal: () => void;
 
   login: (user: PlatformUser, token?: string) => void;
@@ -106,11 +108,15 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<PlatformUser | null>(() => {
-    const saved = localStorage.getItem('tokennow_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('tokennow_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
   const [adminToken, setAdminToken] = useState<string | null>(() => {
-    return localStorage.getItem('tokennow_admin_token');
+    return localStorage.getItem('tokennow_admin_token') || localStorage.getItem('tokennow_user_token');
   });
 
   const [language, setLanguageState] = useState<LanguageCode>(() => {
@@ -159,9 +165,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isSpeechEnabled, setIsSpeechEnabled] = useState<boolean>(true);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [authModalRole, setAuthModalRole] = useState<PlatformUser['role'] | null>(null);
   const [isSecretAdminModalOpen, setIsSecretAdminModalOpen] = useState<boolean>(false);
   const [isChamberRegistrationModalOpen, setIsChamberRegistrationModalOpen] = useState<boolean>(false);
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState<boolean>(false);
+  const [walkInModalOptions, setWalkInModalOptions] = useState<{ chamberId?: string; doctorId?: string } | null>(null);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
 
   const showToast = useCallback((title: string, desc?: string, type: ToastData['type'] = 'info') => {
@@ -218,6 +226,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const fam = await api.getFamilyMembers(currentUser.id);
           setFamilyMembers(fam);
         }
+      } else {
+        setUserTokens([]);
+        setFamilyMembers([]);
       }
     } catch (err: any) {
       if (err instanceof TypeError && err.message === 'Failed to fetch' && retryCount < 3) {
@@ -342,11 +353,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (session?.user && isMounted) {
           await handleSupabaseUser(session.user, session.access_token);
         } else if (isMounted) {
-          // No active session found
-          setCurrentUser(null);
-          setAdminToken(null);
-          localStorage.removeItem('tokennow_user');
-          localStorage.removeItem('tokennow_admin_token');
+          // Check if custom platform user or admin JWT is stored locally
+          const savedUser = localStorage.getItem('tokennow_user');
+          const savedAdminToken = localStorage.getItem('tokennow_admin_token');
+          if (savedUser) {
+            try {
+              const parsed = JSON.parse(savedUser);
+              setCurrentUser(parsed);
+              if (savedAdminToken) {
+                setAdminToken(savedAdminToken);
+              }
+            } catch {
+              setCurrentUser(null);
+              setAdminToken(null);
+              localStorage.removeItem('tokennow_user');
+              localStorage.removeItem('tokennow_admin_token');
+            }
+          }
         }
       } catch (err: any) {
         console.warn('Initial session check notice:', err);
@@ -367,12 +390,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!isMounted) return;
       if (session?.user) {
+        if (event === 'PASSWORD_RECOVERY') {
+          showToast('Password Recovery', 'Please enter your new password to update your account.', 'info');
+        }
         await handleSupabaseUser(session.user, session.access_token);
       } else if (event === 'SIGNED_OUT') {
         setCurrentUser(null);
         setAdminToken(null);
+        setUserTokens([]);
+        setFamilyMembers([]);
         localStorage.removeItem('tokennow_user');
         localStorage.removeItem('tokennow_admin_token');
+        setCurrentView('home');
         setAuthLoading(false);
       }
     });
@@ -394,7 +423,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         localStorage.setItem('tokennow_admin_token', sessionToken);
       }
 
-      // Query profiles table for role
+      // Query profiles table for patient/user profile
       const { data: profile, error } = await withTimeout(
         supabase
           .from('profiles')
@@ -404,10 +433,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         6000,
         'Profile query timed out'
       ).catch((err) => {
-        console.warn('Profile fetch fallback triggered:', err);
+        console.warn('Profile fetch error:', err);
         return { data: null, error: err };
       });
 
+      const profileName = profile?.full_name || user.user_metadata?.full_name || user.user_metadata?.name;
       const rawRole = profile?.role || (user.user_metadata?.role as string) || 'PATIENT';
       const canonical = normalizeRole(rawRole);
       const legacyRole: PlatformUser['role'] =
@@ -415,37 +445,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         canonical === 'CHAMBER_OWNER' ? 'chamber_admin' :
         canonical === 'DOCTOR' ? 'doctor' : 'patient';
 
+      // Verify that a corresponding patient profile exists or registration data is present
+      if (!profile && !profileName && !user.user_metadata?.role) {
+        // Patient authenticated in Supabase but no patient profile exists
+        console.warn('Incomplete profile detected for user:', user.id);
+        await supabase.auth.signOut();
+        setCurrentUser(null);
+        setAdminToken(null);
+        localStorage.removeItem('tokennow_user');
+        localStorage.removeItem('tokennow_admin_token');
+        showToast('Profile Incomplete', 'Your patient profile is not complete. Please complete registration.', 'warning');
+        return;
+      }
+
       const platformUser: PlatformUser = {
         id: user.id,
-        name: profile?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
-        email: profile?.email || user.email,
-        phone: profile?.phone || user.phone || '',
+        name: profileName || (user.email ? user.email.split('@')[0] : 'Patient'),
+        email: profile?.email || user.email || '',
+        phone: profile?.phone || user.phone || user.user_metadata?.phone || '',
         photoURL: profile?.avatar_url || undefined,
         role: legacyRole,
-        linkedChamberId: profile?.linked_chamber_id,
-        linkedDoctorId: profile?.linked_doctor_id,
+        linkedChamberId: profile?.linked_chamber_id || user.user_metadata?.chamber_id,
+        linkedDoctorId: profile?.linked_doctor_id || user.user_metadata?.doctor_id,
       };
 
       setCurrentUser(platformUser);
       localStorage.setItem('tokennow_user', JSON.stringify(platformUser));
-
-      // Asynchronously upsert profile to Supabase if missing
-      if (!profile && !error) {
-        Promise.resolve(
-          supabase
-            .from('profiles')
-            .upsert({
-              id: user.id,
-              full_name: platformUser.name,
-              email: platformUser.email || null,
-              phone: platformUser.phone || null,
-              role: canonical,
-            })
-        )
-          .then(() => {})
-          .catch((e) => console.warn('Background profile sync warning:', e));
-      }
-
 
       // Backend sync
       api.syncUser(platformUser).catch(() => {});
@@ -464,6 +489,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (token) {
       setAdminToken(token);
       localStorage.setItem('tokennow_admin_token', token);
+    }
+    if (user.linkedChamberId) {
+      setSelectedChamberId(user.linkedChamberId);
+    }
+    if (user.linkedDoctorId) {
+      setSelectedDoctorId(user.linkedDoctorId);
     }
     if (user.role === 'chamber_admin') {
       setCurrentView('chamber_dashboard');
@@ -485,6 +516,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     setCurrentUser(null);
     setAdminToken(null);
+    setUserTokens([]);
+    setFamilyMembers([]);
     localStorage.removeItem('tokennow_user');
     localStorage.removeItem('tokennow_admin_token');
     setCurrentView('home');
@@ -579,8 +612,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         toggleSpeech,
 
         isAuthModalOpen,
-        openAuthModal: () => setIsAuthModalOpen(true),
-        closeAuthModal: () => setIsAuthModalOpen(false),
+        authModalRole,
+        openAuthModal: (role?: PlatformUser['role']) => {
+          if (role) setAuthModalRole(role);
+          setIsAuthModalOpen(true);
+        },
+        closeAuthModal: () => {
+          setIsAuthModalOpen(false);
+          setTimeout(() => setAuthModalRole(null), 300);
+        },
 
         isSecretAdminModalOpen,
         openSecretAdminModal: () => setIsSecretAdminModalOpen(true),
@@ -591,8 +631,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         closeChamberRegistrationModal: () => setIsChamberRegistrationModalOpen(false),
 
         isWalkInModalOpen,
-        openWalkInModal: () => setIsWalkInModalOpen(true),
-        closeWalkInModal: () => setIsWalkInModalOpen(false),
+        walkInModalOptions,
+        openWalkInModal: (options?: { chamberId?: string; doctorId?: string }) => {
+          if (options) {
+            setWalkInModalOptions(options);
+          }
+          setIsWalkInModalOpen(true);
+        },
+        closeWalkInModal: () => {
+          setIsWalkInModalOpen(false);
+          setWalkInModalOptions(null);
+        },
 
         login,
         logout,

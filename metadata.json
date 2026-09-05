@@ -1,6 +1,6 @@
 {
   "name": "TokenNow",
-  "description": "Real-time hyperlocal multi-chamber OPD queue & live token management platform for clinic networks with Google Sign-in Firebase Auth, Firestore persistent data, Gemini Google Search Grounding medical assistant, push notification proximity alerts, multilingual support, and voice search.",
+  "description": "Real-time hyperlocal multi-chamber OPD queue & live token management platform for clinic networks with Google Sign-in Firebase Auth, Firestore persistent data, high-accuracy native database voice & text search, push notification proximity alerts, multilingual support, and Smart TV live queues.",
   "requestFramePermissions": ["microphone", "notifications"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

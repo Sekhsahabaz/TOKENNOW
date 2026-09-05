@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Upload, Link2, X, Image as ImageIcon, CheckCircle, Camera } from 'lucide-react';
+import { Upload, Link2, X, Image as ImageIcon, CheckCircle, Camera, Sparkles, Check } from 'lucide-react';
 
 interface ImageUploadInputProps {
   label: string;
@@ -9,7 +9,27 @@ interface ImageUploadInputProps {
   idPrefix?: string;
   placeholder?: string;
   aspectRatio?: 'square' | 'wide';
+  showPresets?: boolean;
 }
+
+const CLINIC_PRESETS = [
+  {
+    name: 'Modern Polyclinic',
+    url: 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?w=800&auto=format&fit=crop&q=80',
+  },
+  {
+    name: 'Doctor Chamber',
+    url: 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?w=800&auto=format&fit=crop&q=80',
+  },
+  {
+    name: 'Clinic Reception',
+    url: 'https://images.unsplash.com/photo-1586773860418-d37222d8fce3?w=800&auto=format&fit=crop&q=80',
+  },
+  {
+    name: 'Diagnostic Care',
+    url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=800&auto=format&fit=crop&q=80',
+  },
+];
 
 export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
   label,
@@ -19,8 +39,9 @@ export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
   idPrefix = 'img-upload',
   placeholder = 'https://example.com/photo.jpg',
   aspectRatio = 'wide',
+  showPresets = true,
 }) => {
-  const [mode, setMode] = useState<'upload' | 'url'>('upload');
+  const [mode, setMode] = useState<'upload' | 'presets' | 'url'>('upload');
   const [urlInput, setUrlInput] = useState(value && value.startsWith('http') ? value : '');
   const [isCompressing, setIsCompressing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -124,22 +145,34 @@ export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
             <button
               type="button"
               onClick={() => setMode('upload')}
-              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
                 mode === 'upload' ? 'bg-white text-blue-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
               }`}
               id={`${idPrefix}-tab-file`}
             >
-              Upload Photo
+              Upload
             </button>
+            {showPresets && (
+              <button
+                type="button"
+                onClick={() => setMode('presets')}
+                className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  mode === 'presets' ? 'bg-white text-blue-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                }`}
+                id={`${idPrefix}-tab-presets`}
+              >
+                Presets
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMode('url')}
-              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
                 mode === 'url' ? 'bg-white text-blue-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
               }`}
               id={`${idPrefix}-tab-url`}
             >
-              Web Link
+              Link
             </button>
           </div>
         )}
@@ -227,6 +260,33 @@ export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
                     JPG, PNG, WEBP from Camera or Device gallery (Optional)
                   </p>
                 </div>
+              </div>
+            </div>
+          ) : mode === 'presets' ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-500 font-medium">Click a verified photo preset to instantly apply:</p>
+              <div className="grid grid-cols-2 gap-2">
+                {CLINIC_PRESETS.map((p, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => onChange(p.url)}
+                    className="group rounded-xl overflow-hidden border border-slate-200 hover:border-blue-500 bg-white text-left transition-all cursor-pointer relative"
+                  >
+                    <div className="h-16 w-full bg-slate-100 overflow-hidden">
+                      <img
+                        src={p.url}
+                        alt={p.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                    <div className="p-1.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-800 truncate">{p.name}</span>
+                      <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           ) : (

@@ -69,7 +69,8 @@ export type AppPermission =
   | 'manage_trial_periods'
   | 'configure_platform_settings'
   | 'view_all_audit_logs'
-  | 'manage_platform_fees';
+  | 'manage_platform_fees'
+  | 'manage_chamber_qr';
 
 /**
  * Normalizes any legacy or case-varying role string into a canonical UserRole
@@ -172,6 +173,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly AppPermission[]> = {
     'manage_chamber_profile',
     'view_chamber_reports',
     'view_chamber_payments',
+    'manage_chamber_qr',
   ],
 };
 

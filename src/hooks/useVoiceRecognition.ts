@@ -22,6 +22,7 @@ export function useVoiceRecognition() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+  const finalCallbackRef = useRef<((text: string) => void) | undefined>(undefined);
 
   const isSupported = typeof window !== 'undefined' && Boolean(
     (window as IWindow).SpeechRecognition || (window as IWindow).webkitSpeechRecognition
@@ -40,14 +41,18 @@ export function useVoiceRecognition() {
   };
 
   const startListening = useCallback((lang: LanguageCode = 'en', onFinalResult?: (text: string) => void) => {
+    finalCallbackRef.current = onFinalResult;
+
     if (!isSupported) {
-      setError('Speech recognition not supported in this browser.');
+      setError('Speech recognition not supported in this browser. You can type in the search bar.');
       return;
     }
 
     try {
       if (recognitionRef.current) {
-        recognitionRef.current.abort();
+        try {
+          recognitionRef.current.abort();
+        } catch {}
       }
 
       const SpeechRecognitionConstructor =
@@ -72,29 +77,38 @@ export function useVoiceRecognition() {
 
       recognition.onresult = (event: SpeechRecognitionEvent) => {
         let currentTranscript = '';
+        let isFinalDetected = false;
+
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const item = event.results[i];
           currentTranscript += item[0].transcript;
+          if (item.isFinal) {
+            isFinalDetected = true;
+          }
         }
 
-        setTranscript(currentTranscript);
+        const cleaned = currentTranscript.trim();
+        if (cleaned) {
+          setTranscript(cleaned);
+        }
 
-        // If finalized
-        if (event.results[0] && event.results[0].isFinal) {
-          if (onFinalResult && currentTranscript.trim()) {
-            onFinalResult(currentTranscript.trim());
+        if (isFinalDetected && cleaned) {
+          if (finalCallbackRef.current) {
+            finalCallbackRef.current(cleaned);
           }
         }
       };
 
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        console.warn('Speech recognition event error:', event.error);
-        if (event.error === 'not-allowed') {
-          setError('Microphone permission was denied. Please allow microphone access.');
+        console.warn('Speech recognition error event:', event.error);
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setError('Microphone permission was denied. Please allow microphone access in your browser settings.');
         } else if (event.error === 'no-speech') {
-          setError('No speech detected. Please try speaking again.');
-        } else {
-          setError(`Voice input error: ${event.error}`);
+          setError('No speech detected. Please tap mic and speak again.');
+        } else if (event.error === 'network') {
+          setError('Network issue connecting to voice service. Please type to search.');
+        } else if (event.error !== 'aborted') {
+          setError(`Voice input note: ${event.error}`);
         }
         setIsListening(false);
       };
@@ -104,16 +118,18 @@ export function useVoiceRecognition() {
       };
 
       recognition.start();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to start speech recognition:', err);
-      setError('Unable to activate microphone.');
+      setError('Unable to activate microphone. Please verify browser permissions.');
       setIsListening(false);
     }
   }, [isSupported]);
 
   const stopListening = useCallback(() => {
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {}
     }
     setIsListening(false);
   }, []);
@@ -128,9 +144,7 @@ export function useVoiceRecognition() {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
+        } catch {}
       }
     };
   }, []);
